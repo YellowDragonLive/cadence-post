@@ -12,12 +12,12 @@
 ```text
 X:\ai_tool\cadence-post\
 ├── bin/cadence-post.cmd                  # 纯 ASCII + CRLF 零配置一键启动器
-├── pyproject.toml                        # v0.2.0 打包配置，注册 cadence-post CLI
+├── pyproject.toml                        # v0.3.0 打包配置，注册 cadence-post CLI
 ├── README.md                             # Agent-Native 产品说明与 CLI/SDK 示例
 ├── HANDOFF.md                            # 本文档
 ├── skill/
 │   ├── SKILL.md                          # <80 行薄入口：意图路由表 + 正负触发边界 + Fatal Veto 红线表（本地打磨中）
-│   └── reference/PITFALLS.md             # 渐进式披露手册：RTX NVENC 调优、--last 回溯规则与排障速查
+│   └── reference/PITFALLS.md             # 渐进式披露手册：RTX NVENC、--last、曲风策略模型与排障速查
 ├── src/cadence_post/
 │   ├── __init__.py / __main__.py         # 顶层导出与 `python -m cadence_post` 入口
 │   ├── types.py / presets.py             # 强类型 Dataclass 与 sweetspot(0.016) 等预设
@@ -37,6 +37,8 @@ X:\ai_tool\cadence-post\
 │       ├── dub.py                        # build_dub_audio_filter（共享无损配乐滤镜）+ dub_video (-c:v copy)
 │       ├── compare.py                    # 2~4 路 fps/PTS 归一、偶数对齐对比 + 实拍感选片推荐排序
 │       ├── multicam.py                   # 24fps 整数帧恒等推导混剪（hard / hblur + 静音先剪后配乐）
+│       ├── extend.py                     # v0.3.0 四段式无缝循环延展（L1 Match-Cut + Boomerang + 镜像近景）
+│       ├── tiktok_master.py              # v0.3.0 TikTok 炫技大师（曲线变速 + 残影 + 36 柱频谱/取景框 HUD）
 │       ├── stylize.py                    # Film Weave 互质正弦微晃 + 动作/节拍色差 + 安全重音 (bass+acompressor)
 │       ├── postfx_gpu.py                 # WebGL2 GPU / NumPy CPU 调度（支持直混 audio_input）
 │       └── postfx_cpu.py                 # 纯 NumPy CPU 兜底逐帧渲染器

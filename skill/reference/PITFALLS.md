@@ -42,7 +42,19 @@
 
 ---
 
-## 四、常见 JSON 异常自愈指引
+## 四、曲风驱动的策略模型路由（先判曲风，再选武器）
+
+并非所有视频都适合套重卡点炫技——不同曲风暗藏不同的后期策略模型：
+
+| 曲风 / 舞蹈类型 | 推荐策略模型与命令 | 避坑红线 |
+| :--- | :--- | :--- |
+| **K-Pop / 欧美 Pop / EDM 强律动舞曲**（四拍底鼓清晰、Hook 重复度高） | `extend --duration 20 --tiktok`（四段无缝延展 + 曲线变速/残影/频谱 HUD）或 `mix --mode hard\|hblur` | 仍禁运动主体 `dissolve` 与片尾黑屏 |
+| **国风 / 汉服 / 抒情慢舞 / 电影感人像**（重衣袂流线与情绪呼吸感） | `finish --preset sweetspot`（WebGL2 `0.016` 真实感）+ 可选轻度 `stylize --preset film_weave` | 严禁强闪白、高频震屏与生硬 Boomerang 倒放破坏意境 |
+| **多抽卡候选选片（不限曲风）** | 先 `triage` 打分 + 并排对比定冠军，再按上述曲风接 `finish --last` / `extend --last` | 切忌直接对对比拼接片或已加噪成片二次叠噪 |
+
+---
+
+## 五、常见 JSON 异常自愈指引
 
 当 `--json` 返回 `{"ok": false, "error_type": ..., "fix_hint": ...}` 时：
 - `FileNotFoundError`：先跑 `scan "<目录>" --json` 拿精确 `short_id`，再带 `--dir "<目录>"` 重试；
