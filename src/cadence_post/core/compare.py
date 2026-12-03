@@ -12,6 +12,7 @@ from cadence_post.core.ffmpeg_utils import (
     find_cjk_font,
     find_ffmpeg,
     run_cmd,
+    video_encode_args,
 )
 from cadence_post.core.probe_and_verify import (
     evaluate_realism,
@@ -205,21 +206,9 @@ def compare_videos(
     else:
         cmd.append("-an")
 
-    cmd.extend(
-        [
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-preset",
-            "medium",
-            "-crf",
-            "18",
-            "-movflags",
-            "+faststart",
-            str(dst),
-        ]
-    )
+    enc_args, active_encoder = video_encode_args(crf=18, preset="medium")
+    cmd.extend(enc_args)
+    cmd.extend(["-movflags", "+faststart", str(dst)])
     run_cmd(cmd)
 
     rep = None
@@ -249,5 +238,6 @@ def compare_videos(
             "output_size": [out_w, out_h],
             "labels": resolved_labels,
             "rankings": rankings,
+            "video_encoder": active_encoder,
         },
     )

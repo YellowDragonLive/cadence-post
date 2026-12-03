@@ -215,8 +215,137 @@ def test_windows_cmd_launcher_pure_ascii_crlf_and_real_exec(
 def test_local_skill_md_contract() -> None:
     repo_root = Path(__file__).resolve().parent.parent
     local_skill = repo_root / "skill" / "SKILL.md"
+    pitfalls_ref = repo_root / "skill" / "reference" / "PITFALLS.md"
     assert local_skill.is_file()
-    txt_local = local_skill.read_text(encoding="utf-8")
+    assert pitfalls_ref.is_file()
+
+    lines = local_skill.read_text(encoding="utf-8").splitlines()
+    assert len(lines) < 80, f"薄入口 SKILL.md 须控制在 <80 行，当前 {len(lines)} 行"
+
+    txt_local = "\n".join(lines)
     assert "name: cadence-post" in txt_local
+    assert "不用于" in txt_local and "不触发视频生产" in txt_local
+    assert "Fatal Veto" in txt_local
     assert "contact_sheet" in txt_local
+    assert "--last" in txt_local
+    assert "reference/PITFALLS.md" in txt_local
     assert "cadence-post.cmd" in txt_local
+
+
+def test_nvenc_probe_and_encoder_selection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cadence_post.core.ffmpeg_utils import (
+        has_nvenc,
+        resolve_video_encoder,
+        video_encode_args,
+    )
+
+    nvenc_ok = has_nvenc()
+    assert isinstance(nvenc_ok, bool)
+
+    monkeypatch.setenv("CADENCE_POST_ENCODER", "libx264")
+    args_cpu, enc_cpu = video_encode_args(crf=18)
+    assert enc_cpu == "libx264"
+    assert "-c:v" in args_cpu and "libx264" in args_cpu
+
+    monkeypatch.delenv("CADENCE_POST_ENCODER", raising=False)
+    enc_auto = resolve_video_encoder("auto")
+    args_auto, enc_ret = video_encode_args(crf=16)
+    assert enc_ret == enc_auto
+    if nvenc_ok:
+        assert enc_auto == "h264_nvenc"
+        assert "h264_nvenc" in args_auto and "-qp" in args_auto
+    else:
+        assert enc_auto == "libx264"
+
+
+def test_session_last_memory_workflow_and_anti_double_grain(
+    landscape_video_4s: Path,
+    portrait_vfr_video_4s: Path,
+    beat_wav_16s: Path,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    import json
+    from cadence_post.cli import main as cli_main
+
+    state_file = tmp_path / "isolated_session.json"
+    monkeypatch.setenv("CADENCE_POST_STATE_FILE", str(state_file))
+
+    # 1) triage 选片并写入胜出原片 last_source
+    cmp_out = tmp_path / "tri.mp4"
+    rc1 = cli_main(
+        [
+            "triage",
+            str(landscape_video_4s),
+            str(portrait_vfr_video_4s),
+            "-a",
+            str(beat_wav_16s),
+            "-o",
+            str(cmp_out),
+            "--no-sheet",
+            "--json",
+        ]
+    )
+    assert rc1 == 0
+    tri_data = json.loads(capsys.readouterr().out)
+    rw = tri_data["detail"]["recommended_winner"]
+    winner = Path(rw["path"] if isinstance(rw, dict) else rw).resolve()
+    assert state_file.is_file()
+
+    # 2) finish --last 应自动接住胜出原片 winner + 沿用上次音频（不把对比拼接片拿去加噪）
+    fin1 = tmp_path / "fin1.mp4"
+    rc2 = cli_main(
+        [
+            "finish",
+            "--last",
+            "--backend",
+            "numpy_cpu",
+            "--grain",
+            "0.016",
+            "-o",
+            str(fin1),
+            "--no-sheet",
+            "--json",
+        ]
+    )
+    assert rc2 == 0
+    fin1_data = json.loads(capsys.readouterr().out)
+    assert fin1_data["ok"] is True
+    assert Path(fin1_data["detail"]["input_resolved"]).resolve() == winner
+
+    # 3) 再次 finish --last --grain 0.008 应回溯干净原片 winner，避免二次叠噪
+    fin2 = tmp_path / "fin2.mp4"
+    rc3 = cli_main(
+        [
+            "finish",
+            "--last",
+            "--backend",
+            "numpy_cpu",
+            "--grain",
+            "0.008",
+            "-o",
+            str(fin2),
+            "--no-sheet",
+            "--json",
+        ]
+    )
+    assert rc3 == 0
+    fin2_data = json.loads(capsys.readouterr().out)
+    assert fin2_data["ok"] is True
+    assert Path(fin2_data["detail"]["input_resolved"]).resolve() == winner
+
+    # 4) verify --last 应自动接力校验刚产出的 fin2.mp4
+    rc4 = cli_main(["verify", "--last", "--json"])
+    assert rc4 == 0
+    vf_data = json.loads(capsys.readouterr().out)
+    assert vf_data["ok"] is True
+
+    # 5) session --json 返回完整状态
+    rc5 = cli_main(["session", "--json"])
+    assert rc5 == 0
+    ses_data = json.loads(capsys.readouterr().out)
+    assert ses_data["ok"] is True
+    assert Path(ses_data["state"]["last_output"]).resolve() == fin2.resolve()

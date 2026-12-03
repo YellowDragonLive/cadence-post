@@ -1,63 +1,40 @@
 ---
 name: cadence-post
-description: "Agent-Native 视频后期与音画精加工武器库。触发场景：AI 生成视频配乐/换音轨、WebGL2 GPU 去 AI 塑料感/加胶片颗粒/快门运动模糊/暗角光晕、多候选抽卡选片打分与并排/上下同播对比、同曲多机位强拍卡点混剪、Film Weave 胶片微晃与动作触发色差、视频成片质量机械验收及生成视觉审查接触表。"
+description: "Agent-Native 音视频后期精加工武器库：对已有 AI 生成视频/实拍素材/静态图执行无损配乐换音轨、WebGL2 GPU 去 AI 塑料感（0.016 胶片颗粒+光流运动模糊+暗角光晕）、多候选抽卡打分与防坑并排/上下同播对比、同曲多机位强拍卡点混剪、Film Weave 胶片微晃与动作触发色差，以及成片机械验收与视觉审查接触表生成。不用于从零生成 AI 视频、3D 编舞制作、剧本分镜策划或 React 编程动画；开发维护 cadence-post 仓库源码时不触发视频生产。"
 ---
 
-# cadence-post — Agent-Native 视频后期黄金闭环指南
+# cadence-post — Agent-Native 视频后期薄入口
 
-> **零配置直接调用入口**：`"X:\ai_tool\cadence-post\bin\cadence-post.cmd"`  
-> （自动绑定 `PYTHONPATH` 与项目 `.venv` Python，支持任意工作目录直接调用，所有子命令支持 `--json` 结构化输出。）
+> **零配置直呼入口**：`"X:\ai_tool\cadence-post\bin\cadence-post.cmd"`（自动挂 `.venv` 与 `cadence-cut`，优先走 RTX `h264_nvenc` 硬编加速，任意目录直呼，全命令支持 `--json`）。
+> **能力边界**：专攻「已有素材的 Post-AI 精加工、比选、混剪与验收」；不做从零生视频、不做长剧粗剪叙事。
 
-## 核心铁律（严禁手搓临时 FFmpeg 脚本）
+## 1. 意图路由表（先查表，严禁手搓临时 FFmpeg 脚本）
 
-遇到配乐、去 AI 塑料感、抽卡比选、多机位卡点混剪、微晃色差或成片质量检查时，**一律直接调用 `cadence-post.cmd` + `--json`**，严禁从零拼装脆弱的 `ffmpeg` 命令（以规避 `alimiter` 0.49s 延迟、AI 非整数帧率变 48fps、奇数宽高 `libx264` 拒编、默认 `dissolve` 双影鬼影、片尾黑屏与 Windows 管道截断等六大深坑）。
+| 用户自然语言意图 | 直接调用的子命令（统一附加 `--json`） |
+| :--- | :--- |
+| 找下载夹最新几条片 / 问尾号 507 规格 | `scan "<目录>" --kind video --latest 5 --json` |
+| 多条抽卡片打分选最好 + 并排/上下对比 | `triage "<目录或2~4条>" --latest 3 -o "<out.mp4>" --json` |
+| 给 AI 片配原曲 + GPU 去塑料味一条龙 | `finish <路径或尾号> -a <bgm> --dir "<目录>" -o "<out.mp4>" --json` |
+| 仅无损换音轨（画面 `-c:v copy`） | `dub <视频> -a <bgm> --dir "<目录>" -o "<out.mp4>" --json` |
+| 单文件/文件夹批量去塑料味（图自动跳光流） | `postfx <文件或目录> -o "<输出>" --preset sweetspot --json` |
+| 同曲多机位强拍卡点交替混剪（15s 无黑尾） | `mix <cam1> <cam2> --audio <bgm> --mode hard\|hblur -o "<out.mp4>" --json` |
+| 加胶片微晃（Film Weave）/ 动作触发色差 | `stylize <视频> --preset film_weave -o "<out.mp4>" --json` |
+| 追问「给刚才胜出那条配歌 / 降一半噪点」 | 省略输入路径直接加 `--last`（如 `finish --last --grain 0.008 -o "<out.mp4>" --json`） |
 
----
+## 2. Fatal Veto 一票否决红线（违者必须拦截并改用替代）
 
-## Agent 黄金四步闭环
+| 严禁反模式（Fatal Veto） | 标准安全替代（内置契约已锁死） |
+| :--- | :--- |
+| 现场手搓临时 `ffmpeg` 滤镜脚本 | 一律调 `cadence-post.cmd` + `--json`，遇错读 `fix_hint` 自愈 |
+| 运动主体多机位用 `dissolve` 叠化（必出鬼影） | 强制用 `--mode hard`（主推）或 `--mode hblur`（4 帧甩镜） |
+| 音频重音用 `alimiter`（0.49s 前视导致错位） | 引擎已锁定 `bass + acompressor`，源码级封杀 `alimiter` |
+| 片尾加画面 `fade=t=out`（造成黑屏死尾） | 仅留片头柔和淡入与音频短淡出，末帧必过 `tail_yavg` 检查 |
+| 默认用高噪点 `grain=0.032` 或二次叠噪 | 默认锁定盲测定稿 `0.016`；重调参数用 `--last` 自动回溯干净原片 |
 
-### 第一步：模糊雷达定位素材（免向用户索要长文件名）
-用户说“最新那 3 条抽卡选最好的”“把尾号 507 那条配歌去塑料味”时，直接扫描目录：
-```powershell
-"X:\ai_tool\cadence-post\bin\cadence-post.cmd" scan "D:\Downloads" --kind video --latest 5 --json
-```
-返回每条素材的 `short_id`（如 `"507"`）、宽高、帧率、时长与 `aspect_tag`；后续所有命令均可直接传短尾号 `"507"` 并附带 `--dir "D:\Downloads"`！
+## 3. 验收三权分立（交片前必过前两关，第三关交还人类）
 
-### 第二步：优先使用一键组合连招（`--json`）
+1. **机器契约关**：核对 JSON 中 `ok == true` 与 `verify.ok == true`（偶数宽高、精确帧数、末帧非黑 `tail_yavg`、1kHz 音轨互相关 `> 0.95`）；
+2. **视觉自检关**：必须用图像读取工具打开 `detail.contact_sheet` 指向的 PNG 审查图，亲眼确认无黑尾、无切点双影鬼影、无切头、无角标贴反；
+3. **人类审美关**：技术验收与接触表自检均不替代最终观感——交付时简洁汇报成片路径、关键指标与视觉自检结论，审美定稿权交由用户拍板。
 
-1. **AI 成片回流一条龙（配乐 + WebGL2 GPU 去塑料感 + 验收 + 接触表）**：
-   ```powershell
-   "X:\ai_tool\cadence-post\bin\cadence-post.cmd" finish 507 -a bgm.mp3 --dir "D:\Downloads" -o "D:\out\507_final.mp4" --preset sweetspot --json
-   ```
-   - 底层零中间视频，直接在 PNG 重封装阶段完成配乐与 `sweetspot` (`grain=0.016`) 后期，并生成 `Before / After` 接触表。
-
-2. **抽卡候选自动巡检打分 + 同播对比**：
-   ```powershell
-   "X:\ai_tool\cadence-post\bin\cadence-post.cmd" triage "D:\gacha_clips" --latest 3 -o "D:\out\triage_cmp.mp4" --json
-   ```
-   - 自动按 `realism_index` 选出 `recommended_winner`，生成带实拍分角标的防坑同播对比视频与接触表。
-
-3. **同曲多机位强拍混剪（`hard` / 4帧 `hblur`）**：
-   ```powershell
-   "X:\ai_tool\cadence-post\bin\cadence-post.cmd" mix cam1 cam2 --dir "D:\cams" --audio bgm.mp3 -o "D:\out\mix.mp4" --mode hblur --duration 15 --json
-   ```
-   - 自动抽取前 4 个切点 `(c-2, c, c+2)` + 末帧生成防鬼影审查接触表。
-
-4. **其他原子武器**：
-   - `dub`：仅换音轨 `-c:v copy` 画面零损配乐；
-   - `postfx`：单文件（视频/静态图自动跳过 `motion_blur`）或目录批量后期（支持 `--dry-run`）；
-   - `compare`：2~4 路异构视频同播对比；
-   - `stylize`：Film Weave 胶片微晃 + 能量/动作窗口 (`--triggers-json`) 色差；
-   - `score` / `verify` / `sheet`：独立客观评分、成片验收与抽帧接触表生成。
-
-### 第三步：多模态视觉自检（交片前必做！）
-拿到 JSON 输出后，**必须同时核对两件事**：
-1. **程序契约全绿**：确认 `ok == true` 且 `verify.ok == true`（偶数尺寸、精确帧数、末帧 `tail_yavg > 5`、音轨 `audio_corr > 0.95`）；
-2. **睁眼看接触表**：用图像读取工具直接查看 `detail.contact_sheet` 指向的 PNG 文件，亲眼确认：
-   - 无末帧黑屏、无过曝/偏色；
-   - 多机位切点 `(c-2, c, c+2)` 无双影鬼影；
-   - 对比角标与裁切构图未切人物头部。
-
-### 第四步：故障自愈与精准交付
-- 若命令返回 `ok == false`（即使参数错误 `--json` 也会返回合法 JSON 信封），直接读取 `error_type`、`error` 与 `fix_hint` 自我修正重试；
-- 验收全绿后，向用户汇报成片路径、`verify` 关键指标及视觉自检结论。
+> 详细踩坑清单、RTX 3060 Ti `h264_nvenc`/WebGL2 调优与 `--last` 会话记忆规则，按需查阅 [reference/PITFALLS.md](reference/PITFALLS.md)。

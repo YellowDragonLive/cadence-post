@@ -15,7 +15,11 @@ from cadence_post._cli_io import (
     emit_error,
     emit_output,
     parse_size,
+    record_session,
+    resolve_audio_or_last,
+    resolve_or_last,
 )
+from cadence_post.core.session_state import load_session
 from cadence_post.types import TriggerWindow
 
 
@@ -44,7 +48,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 2. finish (一条龙：配乐 + GPU/CPU 真实感后期 + 验收 + Before/After 接触表)
     p_fin = sub.add_parser("finish", help="一步完片连招：模糊定位 + WebGL2 后期 + 零中间视频配乐 + 接触表")
-    p_fin.add_argument("video", help="输入视频路径或短尾号（如 507）")
+    p_fin.add_argument("video", nargs="?", default=None, help="输入视频路径或短尾号（配合 --last 可省略）")
     p_fin.add_argument("-a", "--audio", default=None, help="可选新配乐路径或短尾号")
     p_fin.add_argument("-o", "--out", default=None, help="输出成片路径")
     p_fin.add_argument("--audio-start", type=float, default=0.0, help="音频起始偏移秒数")
@@ -55,7 +59,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fin.add_argument("--grain", type=float, default=None, help="覆盖胶片颗粒强度 (默认 0.016)")
     p_fin.add_argument("--no-mb", action="store_true", help="禁用运动模糊阶段")
     p_fin.add_argument("--no-verify", action="store_true", help="跳过出片验证")
-    add_agent_flags(p_fin, with_dir=True, with_sheet=True)
+    add_agent_flags(p_fin, with_dir=True, with_sheet=True, with_last=True)
 
     # 3. triage (抽卡目录/多片巡检：打分排序 + 同播对比 + 接触表)
     p_tri = sub.add_parser("triage", help="抽卡候选巡检：自动打分排序、同播对比与接触表")
@@ -69,26 +73,27 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 4. sheet
     p_sh = sub.add_parser("sheet", help="独立为任意视频或图片生成轻量视觉审查接触表 PNG")
-    p_sh.add_argument("target", help="目标视频/图片路径或短尾号")
+    p_sh.add_argument("target", nargs="?", default=None, help="目标视频/图片路径或短尾号（配合 --last 可省略）")
     p_sh.add_argument("-o", "--out", default=None, help="输出 PNG 路径")
     p_sh.add_argument("--before", default=None, help="Before 对比原片路径或短尾号")
     p_sh.add_argument("--cut-frames", nargs="+", type=int, default=None, help="切点中心帧号列表")
-    add_agent_flags(p_sh, with_dir=True, with_sheet=False)
+    add_agent_flags(p_sh, with_dir=True, with_sheet=False, with_last=True)
 
     # 5. dub
     p_dub = sub.add_parser("dub", help="画面 -c:v copy 零损配乐")
-    p_dub.add_argument("video", help="输入视频路径或短尾号")
-    p_dub.add_argument("audio", help="音频或含音轨视频路径/短尾号")
+    p_dub.add_argument("video", nargs="?", default=None, help="输入视频路径或短尾号（配合 --last 可省略）")
+    p_dub.add_argument("audio", nargs="?", default=None, help="音频或含音轨视频路径/短尾号（亦可走 -a）")
+    p_dub.add_argument("-a", "--audio-file", dest="audio_opt", default=None, help="可选配乐路径（配合 --last 推荐）")
     p_dub.add_argument("-o", "--out", required=True, help="输出视频路径")
     p_dub.add_argument("--audio-start", type=float, default=0.0, help="音频起始偏移秒数")
     p_dub.add_argument("--fade-in", type=float, default=0.0, help="音频淡入秒数")
     p_dub.add_argument("--fade-out", type=float, default=0.30, help="音频淡出秒数")
     p_dub.add_argument("--no-verify", action="store_true", help="跳过出片验证")
-    add_agent_flags(p_dub, with_dir=True, with_sheet=True)
+    add_agent_flags(p_dub, with_dir=True, with_sheet=True, with_last=True)
 
     # 6. postfx
     p_fx = sub.add_parser("postfx", help="WebGL2 GPU/CPU 真实感后期三件套（单文件/批量目录）")
-    p_fx.add_argument("target", help="输入视频、静态图、短尾号或目录路径")
+    p_fx.add_argument("target", nargs="?", default=None, help="输入视频、静态图、短尾号或目录（配合 --last 可省略）")
     p_fx.add_argument("-o", "--out", default=None, help="输出文件或目录路径")
     p_fx.add_argument("--preset", choices=["sweetspot", "clean", "vintage"], default="sweetspot")
     p_fx.add_argument("--backend", choices=["auto", "webgl2_gpu", "numpy_cpu"], default="auto")
@@ -98,7 +103,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_fx.add_argument("--recursive", action="store_true", help="批量模式下递归子目录")
     p_fx.add_argument("--dry-run", action="store_true", help="批量模式下仅预览扫描结果")
     p_fx.add_argument("--no-verify", action="store_true", help="跳过出片验证")
-    add_agent_flags(p_fx, with_dir=True, with_sheet=True)
+    add_agent_flags(p_fx, with_dir=True, with_sheet=True, with_last=True)
 
     # 7. compare
     p_cmp = sub.add_parser("compare", help="2~4 路异构视频防坑同播对比与选片排序")
@@ -132,7 +137,7 @@ def build_parser() -> argparse.ArgumentParser:
 
     # 9. stylize
     p_st = sub.add_parser("stylize", help="Film Weave 胶片微晃与动作/能量分级色差")
-    p_st.add_argument("video", help="输入视频路径或短尾号")
+    p_st.add_argument("video", nargs="?", default=None, help="输入视频路径或短尾号（配合 --last 可省略）")
     p_st.add_argument("-o", "--out", required=True, help="输出视频路径")
     p_st.add_argument(
         "--preset",
@@ -144,21 +149,25 @@ def build_parser() -> argparse.ArgumentParser:
     p_st.add_argument("--punch", action="store_true", help="启用上半身锚点冲击缩放")
     p_st.add_argument("--audio-accent", action="store_true", help="启用安全重音母带 (bass+acompressor)")
     p_st.add_argument("--triggers-json", default=None, help="外部动作触发窗口 JSON 文件路径")
-    add_agent_flags(p_st, with_dir=True, with_sheet=True)
+    add_agent_flags(p_st, with_dir=True, with_sheet=True, with_last=True)
 
     # 10. score
     p_sc = sub.add_parser("score", help="计算视频实拍感评分并排序选片")
-    p_sc.add_argument("videos", nargs="+", help="1 个或多个待评估视频路径/短尾号")
-    add_agent_flags(p_sc, with_dir=True, with_sheet=False)
+    p_sc.add_argument("videos", nargs="*", help="1 个或多个待评估视频路径/短尾号（配合 --last 可省略）")
+    add_agent_flags(p_sc, with_dir=True, with_sheet=False, with_last=True)
 
     # 11. verify
     p_vf = sub.add_parser("verify", help="机械验收成片（末帧非黑、帧数/时长与音轨相关性）")
-    p_vf.add_argument("output", help="待验收成片路径或短尾号")
+    p_vf.add_argument("output", nargs="?", default=None, help="待验收成片路径或短尾号（配合 --last 可省略）")
     p_vf.add_argument("--ref-audio", default=None, help="参考音频路径或短尾号")
     p_vf.add_argument("--expected-duration", type=float, default=None)
     p_vf.add_argument("--expected-frames", type=int, default=None)
     p_vf.add_argument("--no-tail-check", action="store_true")
-    add_agent_flags(p_vf, with_dir=True, with_sheet=False)
+    add_agent_flags(p_vf, with_dir=True, with_sheet=False, with_last=True)
+
+    # 12. session
+    p_ses = sub.add_parser("session", help="查看上一轮会话记忆（供 --last 追问与 Agent 恢复状态）")
+    add_agent_flags(p_ses, with_dir=False, with_sheet=False)
 
     return parser
 
@@ -166,6 +175,12 @@ def build_parser() -> argparse.ArgumentParser:
 def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
     sdirs = getattr(args, "search_dirs", None)
     want_sheet = bool(getattr(args, "sheet", False))
+    use_last = bool(getattr(args, "last", False))
+    pref_out = bool(getattr(args, "use_last_output", False))
+    pref_src = bool(getattr(args, "use_last_source", False))
+
+    if args.subcommand == "session":
+        return {"ok": True, "command": "session", "state": load_session()}, 0
 
     if args.subcommand == "scan":
         items = api.scan(
@@ -178,10 +193,20 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         return items, 0
 
     if args.subcommand == "finish":
-        res = api.finish(
+        v_p = resolve_or_last(
             args.video,
+            subcommand="finish",
+            use_last=use_last,
+            prefer_output=pref_out,
+            prefer_source=pref_src,
+            search_dirs=sdirs,
+            kind="any",
+        )
+        au_p = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs)
+        res = api.finish(
+            v_p,
             args.out,
-            audio_input=args.audio,
+            audio_input=au_p,
             audio_start_sec=args.audio_start,
             fade_in_sec=args.fade_in,
             fade_out_sec=args.fade_out,
@@ -193,6 +218,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             make_sheet=want_sheet,
             verify=not args.no_verify,
         )
+        record_session(command="finish", res=res, source=v_p, audio=au_p, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "triage":
@@ -207,17 +233,38 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             make_sheet=want_sheet,
             search_dirs=sdirs,
         )
+        au_p = api.resolve(args.audio, search_dirs=sdirs, kind="any") if args.audio else None
+        record_session(command="triage", res=res, audio=au_p, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "sheet":
-        tgt = api.resolve(args.target, search_dirs=sdirs, kind="any")
+        tgt = resolve_or_last(
+            args.target,
+            subcommand="sheet",
+            use_last=use_last,
+            prefer_output=pref_out,
+            prefer_source=pref_src,
+            search_dirs=sdirs,
+            kind="any",
+        )
         bef = api.resolve(args.before, search_dirs=sdirs, kind="any") if args.before else None
         out_png = api.sheet(tgt, args.out, ref_before=bef, cut_frames=args.cut_frames)
         return {"ok": True, "command": "sheet", "output_path": str(out_png), "message": "视觉审查接触表已生成"}, 0
 
     if args.subcommand == "dub":
-        v_p = api.resolve(args.video, search_dirs=sdirs, kind="video")
-        a_p = api.resolve(args.audio, search_dirs=sdirs, kind="any")
+        v_p = resolve_or_last(
+            args.video,
+            subcommand="dub",
+            use_last=use_last,
+            prefer_output=pref_out,
+            prefer_source=pref_src,
+            search_dirs=sdirs,
+            kind="video",
+        )
+        raw_audio = args.audio_opt or args.audio
+        a_p = resolve_audio_or_last(raw_audio, use_last=use_last, search_dirs=sdirs)
+        if a_p is None:
+            raise ValueError("dub 子命令缺少配乐路径；请传入 audio 或 -a 参数。")
         res = api.dub(
             v_p,
             a_p,
@@ -228,11 +275,12 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             verify=not args.no_verify,
         )
         attach_contact_sheet(res, enabled=want_sheet)
+        record_session(command="dub", res=res, source=v_p, audio=a_p, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "postfx":
-        raw_t = Path(args.target)
-        if raw_t.is_dir():
+        if args.target and Path(args.target).is_dir():
+            raw_t = Path(args.target)
             res = api.batch_postfx(
                 raw_t,
                 args.out,
@@ -246,7 +294,15 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
                 verify=not args.no_verify,
             )
         else:
-            tgt = api.resolve(args.target, search_dirs=sdirs, kind="any")
+            tgt = resolve_or_last(
+                args.target,
+                subcommand="postfx",
+                use_last=use_last,
+                prefer_output=pref_out,
+                prefer_source=pref_src,
+                search_dirs=sdirs,
+                kind="any",
+            )
             res = api.postfx(
                 tgt,
                 args.out,
@@ -257,6 +313,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
                 verify=not args.no_verify,
             )
             attach_contact_sheet(res, enabled=want_sheet, ref_before=tgt)
+            record_session(command="postfx", res=res, source=tgt, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "compare":
@@ -276,6 +333,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             shared_audio=sa,
         )
         attach_contact_sheet(res, enabled=want_sheet)
+        record_session(command="compare", res=res, source=v_list[0], audio=sa, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "mix":
@@ -295,10 +353,19 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             allow_motion_dissolve=args.allow_motion_dissolve,
         )
         attach_contact_sheet(res, enabled=want_sheet, cut_frames=res.detail.get("cut_centers_frames"))
+        record_session(command="mix", res=res, source=v_list[0], audio=au, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "stylize":
-        v_p = api.resolve(args.video, search_dirs=sdirs, kind="video")
+        v_p = resolve_or_last(
+            args.video,
+            subcommand="stylize",
+            use_last=use_last,
+            prefer_output=pref_out,
+            prefer_source=pref_src,
+            search_dirs=sdirs,
+            kind="video",
+        )
         au = api.resolve(args.audio, search_dirs=sdirs, kind="any") if args.audio else None
         ext_triggers = None
         if args.triggers_json:
@@ -320,10 +387,24 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             **overrides,
         )
         attach_contact_sheet(res, enabled=want_sheet)
+        record_session(command="stylize", res=res, source=v_p, audio=au, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "score":
-        v_list = [api.resolve(v, search_dirs=sdirs, kind="video") for v in args.videos]
+        if args.videos:
+            v_list = [api.resolve(v, search_dirs=sdirs, kind="video") for v in args.videos]
+        else:
+            v_list = [
+                resolve_or_last(
+                    None,
+                    subcommand="score",
+                    use_last=use_last,
+                    prefer_output=pref_out,
+                    prefer_source=pref_src,
+                    search_dirs=sdirs,
+                    kind="video",
+                )
+            ]
         if len(v_list) == 1:
             return api.score_realism(v_list[0]), 0
         items = [api.score_realism(v).to_dict() for v in v_list]
@@ -333,8 +414,16 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         return items, 0
 
     if args.subcommand == "verify":
-        out_p = api.resolve(args.output, search_dirs=sdirs, kind="any")
-        ref_a = api.resolve(args.ref_audio, search_dirs=sdirs, kind="any") if args.ref_audio else None
+        out_p = resolve_or_last(
+            args.output,
+            subcommand="verify",
+            use_last=use_last,
+            prefer_output=pref_out,
+            prefer_source=pref_src,
+            search_dirs=sdirs,
+            kind="any",
+        )
+        ref_a = resolve_audio_or_last(args.ref_audio, use_last=use_last, search_dirs=sdirs)
         rep = api.verify(
             out_p,
             ref_audio=ref_a,

@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from cadence_post import api
+from cadence_post.core.session_state import load_session, pick_last_target, save_session
 
 
 def parse_size(raw: str) -> tuple[int, int]:
@@ -24,8 +25,9 @@ def add_agent_flags(
     *,
     with_dir: bool = True,
     with_sheet: bool = True,
+    with_last: bool = False,
 ) -> None:
-    """为子命令统一挂载 --dir 模糊搜索、--sheet/--no-sheet 与 --json 标志。"""
+    """为子命令统一挂载 --dir 模糊搜索、--sheet/--no-sheet、--last 与 --json 标志。"""
     if with_dir:
         parser.add_argument(
             "--dir",
@@ -41,7 +43,87 @@ def add_agent_flags(
             default=True,
             help="出片后是否自动生成轻量视觉审查接触表 PNG（默认开启）",
         )
+    if with_last:
+        parser.add_argument(
+            "--last",
+            action="store_true",
+            help="自动接续上一轮会话记忆中的胜出原片或成片（免重复传路径）",
+        )
+        parser.add_argument(
+            "--use-last-output",
+            action="store_true",
+            help="配合 --last 强制使用上一轮产出成片而非原片",
+        )
+        parser.add_argument(
+            "--use-last-source",
+            action="store_true",
+            help="配合 --last 强制使用上一轮原片/胜出片",
+        )
     parser.add_argument("--json", action="store_true", help="输出结构化 JSON 信封")
+
+
+def resolve_or_last(
+    raw_value: str | None,
+    *,
+    subcommand: str,
+    use_last: bool,
+    prefer_output: bool = False,
+    prefer_source: bool = False,
+    search_dirs: Sequence[str] | None = None,
+    kind: str = "any",
+) -> Path:
+    """优先解析显式路径/短尾号；若传 --last（或省略输入且有 --last）则从会话记忆取文件。"""
+    if raw_value:
+        return api.resolve(raw_value, search_dirs=search_dirs, kind=kind)
+    if use_last:
+        return pick_last_target(
+            subcommand,
+            prefer_output=prefer_output,
+            prefer_source=prefer_source,
+        )
+    raise ValueError(f"子命令 '{subcommand}' 缺少输入素材路径；请传入路径/短尾号或附加 `--last` 接续上一轮。")
+
+
+def resolve_audio_or_last(
+    raw_audio: str | None,
+    *,
+    use_last: bool,
+    search_dirs: Sequence[str] | None = None,
+) -> Path | None:
+    """解析显式音频；若 --last 且未传音频，尝试沿用上一轮会话记忆中的配乐。"""
+    if raw_audio:
+        return api.resolve(raw_audio, search_dirs=search_dirs, kind="any")
+    if use_last:
+        prev_audio = str(load_session().get("last_audio", "") or "")
+        if prev_audio and Path(prev_audio).is_file():
+            return Path(prev_audio)
+    return None
+
+
+def record_session(
+    *,
+    command: str,
+    res: Any,
+    source: str | Path | None = None,
+    audio: str | Path | None = None,
+    search_dirs: Sequence[str] | None = None,
+) -> None:
+    """在命令执行成功后静默更新磁盘会话记忆，支撑下一轮 --last 追问。"""
+    if not getattr(res, "ok", False):
+        return
+    detail = getattr(res, "detail", None) or {}
+    winner = detail.get("recommended_winner")
+    if isinstance(winner, dict):
+        winner = winner.get("path")
+    effective_src = winner if winner else source
+    save_session(
+        command=command,
+        source=effective_src,
+        output=getattr(res, "output_path", None) or None,
+        audio=audio,
+        search_dirs=search_dirs,
+        contact_sheet=detail.get("contact_sheet"),
+    )
 
 
 def infer_fix_hint(exc: BaseException) -> str:

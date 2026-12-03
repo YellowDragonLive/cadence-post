@@ -1,0 +1,50 @@
+# cadence-post 进阶参考与踩坑排障手册（按需加载）
+
+本手册沉淀自真实 AIGC 舞蹈短视频工业化实战，仅在异常排查、参数精调或硬件环境调优时按需查阅。
+
+---
+
+## 一、RTX 3060 Ti 硬件加速与环境变量开关
+
+| 环境变量 | 可选值 / 示例 | 作用 |
+| :--- | :--- | :--- |
+| `CADENCE_POST_ENCODER` | `auto`（默认）/ `h264_nvenc` / `libx264` | 控制 H.264 编码器；`auto` 首次自动执行 256×256 黑帧探针，支持 NVENC 时走 `-preset p4 -tune hq -rc constqp -qp <crf>`，失败自动无感回退 `libx264` |
+| `CADENCE_POST_CHROME` | `C:\...\chrome.exe` | 覆盖自动探测的 Headless Chrome/Edge 路径（WebGL2 GPU 后期用） |
+| `CADENCE_POST_DIRS` | `F:\浏览器下载;D:\renders` | 分号分隔的默认模糊搜索目录，免每次重复传 `--dir` |
+| `CADENCE_POST_STATE_FILE` | `D:\tmp\session.json` | 覆盖 `--last` 会话记忆落盘路径（默认 `%LOCALAPPDATA%\cadence-post\last_session.json`） |
+
+> **并发提醒**：GeForce 消费级显卡存在 NVENC 并发会话数与 8GB 显存上限，多任务并发建议控制在 `<= 3` 路以内。
+
+---
+
+## 二、`--last` 上一轮会话记忆智能回溯规则
+
+可通过 `cadence-post.cmd session --json` 随时查看当前磁盘记忆（`last_command` / `last_source` / `last_output` / `last_audio` / `last_contact_sheet`）。
+
+| 上一轮命令 | 本轮追加 `--last` 的命令 | 默认选取目标 | 设计意图（防踩坑） |
+| :--- | :--- | :--- | :--- |
+| `triage` | `finish --last` / `postfx --last` / `dub --last` | `last_source`（自动锁定 `recommended_winner` 胜出原片） | 防止误把“多路拼接对比片”拿去配歌或加颗粒 |
+| `finish` / `postfx` | `finish --last --grain 0.008` | `last_source`（干净原片）+ 自动沿用 `last_audio` | 防止在已加颗粒的成片上**二次叠加颗粒与暗角** |
+| 任意出片命令 | `stylize --last` / `verify --last` / `sheet --last` | `last_output`（刚产出的成片） | 自然接力做后续风格化、验收或补看接触表 |
+
+- 如需打破默认路由，可显式追加 `--use-last-output`（强制取上次产出成片）或 `--use-last-source`（强制取上次原片）。
+
+---
+
+## 三、六大实战踩坑与自愈速查表
+
+1. **颗粒强度甜点档**：`0.032` 偏噪、`0.008` 偏干净，肉眼盲测定稿 `sweetspot = 0.016`（`seed=42`）。静态图自动跳过 `motion_blur` 光流阶段并无损直出 PNG。
+2. **多机位 `xfade` 少帧变 13.4s**：`xfade` 是重叠而非拼接，引擎已按 24fps 整数帧恒等反推起止帧，保证 15.0s 恒等 360 帧。
+3. **AI 视频非整数帧率变 48fps / 奇数宽拒编**：`compare` 对所有输入强制执行 `setpts=PTS-STARTPTS,fps=24,trim=end_frame=...,setpts=N/(24*TB)` 且所有宽高经 `even_dim()` 对齐偶数。
+4. **音轨切碎与 0.49s 错位**：混剪严禁段间 `acrossfade`，强制先 `-an` 剪静音画面再一次贴完整原曲；重音母带严禁 `alimiter`，锁定 `bass + acompressor`。
+5. **WebGL2 驱动端口冲突**：动态分配 `127.0.0.1:0` 与空闲 CDP 端口 + 独立 `%TEMP%` Chrome Profile，彻底消灭固定端口 `9444/9555` 死锁。
+6. **Windows FFmpeg I/O 雷区**：滤镜路径一律经 `ff_escape_filter_path()` 转义盘符冒号 `:`；PCM/灰度帧校验一律落 `%TEMP%` 临时文件后 `np.fromfile` 读取，严禁走 `stdout` `-` 管道。
+
+---
+
+## 四、常见 JSON 异常自愈指引
+
+当 `--json` 返回 `{"ok": false, "error_type": ..., "fix_hint": ...}` 时：
+- `FileNotFoundError`：先跑 `scan "<目录>" --json` 拿精确 `short_id`，再带 `--dir "<目录>"` 重试；
+- `ValueError`（含 `dissolve`）：改用 `--mode hard` 或 `--mode hblur`；
+- `RuntimeError`（含 `webgl2_gpu`）：回退 `--backend numpy_cpu` 或检查 `CADENCE_POST_CHROME`。

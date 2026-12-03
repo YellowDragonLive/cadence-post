@@ -13,6 +13,7 @@ from cadence_post.core.ffmpeg_utils import (
     find_ffmpeg,
     make_temp_file,
     run_cmd,
+    video_encode_args,
 )
 from cadence_post.core.probe_and_verify import probe_media, verify_output
 from cadence_post.types import OperationResult
@@ -206,6 +207,7 @@ def mix_multicam(
         cmd: list[str] = [ffmpeg, "-y", "-v", "error"]
         for p in cam_paths:
             cmd.extend(["-i", str(p)])
+        enc_args, active_encoder = video_encode_args(crf=18, preset="medium")
         cmd.extend(
             [
                 "-filter_complex",
@@ -213,14 +215,7 @@ def mix_multicam(
                 "-map",
                 "[vout]",
                 "-an",
-                "-c:v",
-                "libx264",
-                "-pix_fmt",
-                "yuv420p",
-                "-preset",
-                "medium",
-                "-crf",
-                "18",
+                *enc_args,
                 str(tmp_silent),
             ]
         )
@@ -275,5 +270,6 @@ def mix_multicam(
             "camera_sequence": seg_cams,
             "beat_source": beat_source,
             "bpm": bpm,
+            "video_encoder": active_encoder,
         },
     )

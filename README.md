@@ -65,9 +65,9 @@ triage_res = cp.triage("D:/gacha_clips", "D:/out/triage.mp4", latest=3)
 print(triage_res.detail["recommended_winner"])
 ```
 
-### 3. Global Agent Skill
+### 3. Local Agent Skill (Polishing)
 
-Skill definition lives at [skill/SKILL.md](skill/SKILL.md) and is synced to `C:\Users\13410\.agents\skills\cadence-post\SKILL.md`.
+Skill definition lives locally at [skill/SKILL.md](skill/SKILL.md) (with progressive-disclosure reference at [skill/reference/PITFALLS.md](skill/reference/PITFALLS.md)). Ready for local polishing before global installation.
 
 ---
 

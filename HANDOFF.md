@@ -12,20 +12,23 @@
 ```text
 X:\ai_tool\cadence-post\
 ├── bin/cadence-post.cmd                  # 纯 ASCII + CRLF 零配置一键启动器
-├── skill/SKILL.md                        # Agent Skill 规范（同步至 C:\Users\13410\.agents\skills\cadence-post\SKILL.md）
 ├── pyproject.toml                        # v0.2.0 打包配置，注册 cadence-post CLI
 ├── README.md                             # Agent-Native 产品说明与 CLI/SDK 示例
 ├── HANDOFF.md                            # 本文档
+├── skill/
+│   ├── SKILL.md                          # <80 行薄入口：意图路由表 + 正负触发边界 + Fatal Veto 红线表（本地打磨中）
+│   └── reference/PITFALLS.md             # 渐进式披露手册：RTX NVENC 调优、--last 回溯规则与排障速查
 ├── src/cadence_post/
 │   ├── __init__.py / __main__.py         # 顶层导出与 `python -m cadence_post` 入口
 │   ├── types.py / presets.py             # 强类型 Dataclass 与 sweetspot(0.016) 等预设
 │   ├── api.py                            # 15 个 SDK 门面函数（含 scan/resolve/sheet/finish/triage）
-│   ├── cli.py / _cli_io.py               # 11 个 CLI 子命令 + --sheet/--dir + 结构化 JSON 错误信封
+│   ├── cli.py / _cli_io.py               # 12 个 CLI 子命令 + --last/--sheet/--dir + 结构化 JSON 错误信封
 │   ├── assets/
 │   │   ├── postfx_gl.js                  # 完整无损迁自 vmd_studio_repo 的 WebGL2 着色器内核
 │   │   └── gpu_postfx_driver.mjs         # 动态端口 + 独立 Profile + 二进制 Blob POST 驱动器
 │   └── core/
-│       ├── ffmpeg_utils.py               # 二进制探测、ff_escape_filter_path、find_cjk_font、even_dim
+│       ├── ffmpeg_utils.py               # 二进制探测、h264_nvenc 自动探针、ff_escape_filter_path、even_dim
+│       ├── session_state.py              # 跨回合磁盘记忆 last_session.json（支撑 --last 追问与防二次叠噪）
 │       ├── probe_and_verify.py           # probe_media、probe_tail_luma、audio_sample_correlation、verify_output、evaluate_realism
 │       ├── beat_bridge.py                # 优先直连 cadence_cut.analyze()，缺失时回退纯 NumPy 自相关
 │       ├── locator.py                    # scan_media（mtime 倒序 + short_id）、resolve_input（短尾号/子串定位）

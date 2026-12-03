@@ -15,6 +15,7 @@ from cadence_post.core.ffmpeg_utils import (
     find_ffmpeg,
     make_temp_dir,
     run_cmd,
+    video_encode_args,
 )
 from cadence_post.core.postfx_cpu import run_cpu_numpy_frames
 from cadence_post.core.probe_and_verify import (
@@ -177,6 +178,7 @@ def apply_postfx(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     ffmpeg = find_ffmpeg()
+    active_encoder = "png" if is_image else "auto"
     ref_audio_path: Path | None = None
     ref_audio_start: float = 0.0
     try:
@@ -309,21 +311,9 @@ def apply_postfx(
                     ]
                 )
 
-            mux_cmd.extend(
-                [
-                    "-c:v",
-                    "libx264",
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-preset",
-                    "medium",
-                    "-crf",
-                    "16",
-                    "-movflags",
-                    "+faststart",
-                    str(dst),
-                ]
-            )
+            enc_args, active_encoder = video_encode_args(crf=16, preset="medium")
+            mux_cmd.extend(enc_args)
+            mux_cmd.extend(["-movflags", "+faststart", str(dst)])
             run_cmd(mux_cmd)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
@@ -351,6 +341,7 @@ def apply_postfx(
         "grain_strength": spec.grain_strength,
         "stages": stages_used,
         "n_frames": n_frames,
+        "video_encoder": active_encoder,
         "driver": drv_report,
         "report_path": str(report_path) if write_report else "",
     }

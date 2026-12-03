@@ -13,6 +13,7 @@ from cadence_post.core.ffmpeg_utils import (
     find_ffmpeg,
     make_temp_file,
     run_cmd,
+    video_encode_args,
 )
 from cadence_post.core.probe_and_verify import probe_media, verify_output
 from cadence_post.presets import resolve_stylize_spec
@@ -196,21 +197,9 @@ def stylize_video(
     else:
         cmd.append("-an")
 
-    cmd.extend(
-        [
-            "-c:v",
-            "libx264",
-            "-pix_fmt",
-            "yuv420p",
-            "-preset",
-            "medium",
-            "-crf",
-            "18",
-            "-movflags",
-            "+faststart",
-            str(dst),
-        ]
-    )
+    enc_args, active_encoder = video_encode_args(crf=18, preset="medium")
+    cmd.extend(enc_args)
+    cmd.extend(["-movflags", "+faststart", str(dst)])
 
     try:
         run_cmd(cmd)
@@ -248,5 +237,6 @@ def stylize_video(
             "trigger_count": len(events),
             "triggers": [tw.to_dict() for tw in used_windows],
             "audio_accent_applied": use_accent_audio,
+            "video_encoder": active_encoder,
         },
     )
