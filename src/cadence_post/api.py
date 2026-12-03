@@ -1,4 +1,4 @@
-"""cadence-post 顶层 Python SDK 纯函数门面。"""
+"""cadence-post 顶层 Python SDK 纯函数门面（v0.2.0 Agent-Native）。"""
 
 from __future__ import annotations
 
@@ -7,7 +7,9 @@ from typing import Any, Literal, Sequence
 
 from cadence_post.core.beat_bridge import extract_beat_grid
 from cadence_post.core.compare import compare_videos
+from cadence_post.core.contact_sheet import generate_contact_sheet
 from cadence_post.core.dub import dub_video
+from cadence_post.core.locator import resolve_input, scan_media
 from cadence_post.core.multicam import mix_multicam
 from cadence_post.core.postfx_gpu import apply_postfx, batch_postfx
 from cadence_post.core.probe_and_verify import (
@@ -16,6 +18,7 @@ from cadence_post.core.probe_and_verify import (
     verify_output,
 )
 from cadence_post.core.stylize import stylize_video
+from cadence_post.core.workflows import finish_video, triage_candidates
 from cadence_post.types import (
     BeatGrid,
     MediaInfo,
@@ -31,6 +34,54 @@ from cadence_post.types import (
 def probe(path: str | Path) -> MediaInfo:
     """探测视频、音频或静态图片的流元数据。"""
     return probe_media(path)
+
+
+def scan(
+    directory: str | Path,
+    *,
+    kind: Literal["video", "audio", "image", "all"] = "video",
+    latest: int = 10,
+    query: str | None = None,
+    probe: bool = True,
+) -> list[dict[str, Any]]:
+    """按修改时间倒序扫描目录内的素材清单与短尾号。"""
+    return scan_media(
+        directory,
+        kind=kind,
+        latest=latest,
+        query=query,
+        probe=probe,
+    )
+
+
+def resolve(
+    target: str | Path,
+    *,
+    search_dirs: Sequence[str | Path] | None = None,
+    kind: str = "any",
+) -> Path:
+    """支持短尾号与模糊子串定位真实素材路径。"""
+    return resolve_input(target, search_dirs=search_dirs, kind=kind)
+
+
+def sheet(
+    video_or_image: str | Path,
+    out_png: str | Path | None = None,
+    *,
+    ref_before: str | Path | None = None,
+    cut_frames: Sequence[int] | None = None,
+    fps: float | None = None,
+    max_width: int = 1600,
+) -> Path:
+    """生成用于多模态视觉自检的轻量抽帧接触表 PNG。"""
+    return generate_contact_sheet(
+        video_or_image,
+        out_png,
+        ref_before=ref_before,
+        cut_frames=cut_frames,
+        fps=fps,
+        max_width=max_width,
+    )
 
 
 def verify(
@@ -102,6 +153,10 @@ def postfx(
     backend: Literal["auto", "webgl2_gpu", "numpy_cpu"] = "auto",
     no_motion_blur: bool = False,
     grain_strength: float | None = None,
+    audio_input: str | Path | None = None,
+    audio_start_sec: float = 0.0,
+    fade_in_sec: float = 0.0,
+    fade_out_sec: float = 0.30,
     verify: bool = True,
     **overrides: Any,
 ) -> OperationResult:
@@ -113,8 +168,72 @@ def postfx(
         backend=backend,
         no_motion_blur=no_motion_blur,
         grain_strength=grain_strength,
+        audio_input=audio_input,
+        audio_start_sec=audio_start_sec,
+        fade_in_sec=fade_in_sec,
+        fade_out_sec=fade_out_sec,
         verify=verify,
         **overrides,
+    )
+
+
+def finish(
+    video_input: str | Path,
+    out_path: str | Path | None = None,
+    *,
+    audio_input: str | Path | None = None,
+    audio_start_sec: float = 0.0,
+    fade_in_sec: float = 0.0,
+    fade_out_sec: float = 0.30,
+    preset: str | PostFxSpec = "sweetspot",
+    backend: Literal["auto", "webgl2_gpu", "numpy_cpu"] = "auto",
+    no_motion_blur: bool = False,
+    grain_strength: float | None = None,
+    search_dirs: Sequence[str | Path] | None = None,
+    make_sheet: bool = True,
+    verify: bool = True,
+    **overrides: Any,
+) -> OperationResult:
+    """AI 成片回流一条龙：模糊定位 + WebGL2 GPU 后期 + 一步直混配乐 + 对比接触表。"""
+    return finish_video(
+        video_input,
+        out_path,
+        audio_input=audio_input,
+        audio_start_sec=audio_start_sec,
+        fade_in_sec=fade_in_sec,
+        fade_out_sec=fade_out_sec,
+        preset=preset,
+        backend=backend,
+        no_motion_blur=no_motion_blur,
+        grain_strength=grain_strength,
+        search_dirs=search_dirs,
+        make_sheet=make_sheet,
+        verify=verify,
+        **overrides,
+    )
+
+
+def triage(
+    inputs_or_dir: Sequence[str | Path] | str | Path,
+    out_compare_path: str | Path | None = None,
+    *,
+    latest: int = 3,
+    audio_input: str | Path | None = None,
+    layout: Literal["hstack", "vstack", "grid"] = "hstack",
+    with_realism_badge: bool = True,
+    make_sheet: bool = True,
+    search_dirs: Sequence[str | Path] | None = None,
+) -> OperationResult:
+    """抽卡候选目录/多片巡检：自动打分排序、同播对比与接触表。"""
+    return triage_candidates(
+        inputs_or_dir,
+        out_compare_path,
+        latest=latest,
+        audio_input=audio_input,
+        layout=layout,
+        with_realism_badge=with_realism_badge,
+        make_sheet=make_sheet,
+        search_dirs=search_dirs,
     )
 
 
@@ -177,10 +296,15 @@ __all__ = [
     "compare",
     "dub",
     "extract_beats",
+    "finish",
     "mix_multicam",
     "postfx",
     "probe",
+    "resolve",
+    "scan",
     "score_realism",
+    "sheet",
     "stylize",
+    "triage",
     "verify",
 ]

@@ -1,0 +1,149 @@
+"""CLI 辅助工具：统一参数标志、接触表挂载、结构化输出与 Agent 错误自愈信封。"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from pathlib import Path
+from typing import Any, Sequence
+
+from cadence_post import api
+
+
+def parse_size(raw: str) -> tuple[int, int]:
+    """解析 'WxH' 尺寸字符串（如 '720x1280'）。"""
+    parts = raw.lower().replace("×", "x").split("x")
+    if len(parts) != 2:
+        raise argparse.ArgumentTypeError(f"尺寸格式应为 WxH，当前收到: '{raw}'")
+    return int(parts[0]), int(parts[1])
+
+
+def add_agent_flags(
+    parser: argparse.ArgumentParser,
+    *,
+    with_dir: bool = True,
+    with_sheet: bool = True,
+) -> None:
+    """为子命令统一挂载 --dir 模糊搜索、--sheet/--no-sheet 与 --json 标志。"""
+    if with_dir:
+        parser.add_argument(
+            "--dir",
+            dest="search_dirs",
+            action="append",
+            default=None,
+            help="素材模糊定位搜索目录（可重复传入多个，支持短尾号如 507）",
+        )
+    if with_sheet:
+        parser.add_argument(
+            "--sheet",
+            action=argparse.BooleanOptionalAction,
+            default=True,
+            help="出片后是否自动生成轻量视觉审查接触表 PNG（默认开启）",
+        )
+    parser.add_argument("--json", action="store_true", help="输出结构化 JSON 信封")
+
+
+def infer_fix_hint(exc: BaseException) -> str:
+    """根据异常类型与信息推断可供 AI Agent 直接自愈的操作建议。"""
+    msg = str(exc)
+    if isinstance(exc, FileNotFoundError):
+        return "请先运行 `cadence-post scan <目录> --json` 获取准确短尾号，或补充 `--dir <素材目录>` 参数。"
+    if isinstance(exc, NotADirectoryError):
+        return "请确认传入的路径为真实存在的本地目录。"
+    if "dissolve" in msg:
+        return "运动主体默认禁用 dissolve，请改用 `--mode hard` 或 `--mode hblur`；若确为静态空镜可加 `--allow-motion-dissolve`。"
+    if "2~4" in msg or "至少需要 2" in msg:
+        return "请传入 2~4 条有效视频，或先用 `scan <目录> --kind video --json` 检查目录内候选视频数量。"
+    if "音轨" in msg:
+        return "请检查输入媒体是否包含有效音轨，或显式通过 `-a / --audio` 指定独立音频文件。"
+    if "webgl2_gpu" in msg:
+        return "本机未检测到可用 Chrome/Node WebGL2 环境，可改用 `--backend numpy_cpu` 或 `--backend auto`。"
+    return "请运行 `cadence-post <子命令> --help` 核对参数格式后重试。"
+
+
+def emit_output(payload: Any, *, as_json: bool) -> None:
+    """将执行结果按 JSON 信封或人类可读摘要输出到 stdout。"""
+    data = payload.to_dict() if hasattr(payload, "to_dict") else payload
+    if as_json:
+        print(json.dumps(data, ensure_ascii=False, indent=2))
+        return
+
+    if isinstance(data, dict):
+        ok = data.get("ok")
+        msg = data.get("message") or ""
+        out_p = data.get("output_path") or ""
+        prefix = "[OK]" if ok else ("[FAIL]" if ok is False else "[INFO]")
+        print(f"{prefix} {msg}".strip())
+        if out_p:
+            print(f"  输出: {out_p}")
+        detail = data.get("detail") or {}
+        if detail.get("contact_sheet"):
+            print(f"  视觉审查表: {detail['contact_sheet']}")
+        rankings = detail.get("rankings")
+        if rankings:
+            print("  选片推荐排序:")
+            for r in rankings:
+                print(
+                    f"    #{r['rank']} {r['label']} | 实拍感={r['realism_index']:.2f} "
+                    f"(锐度={r['sharpness_score']:.2f}, 闪烁={r['flicker_score']:.3f})"
+                )
+        if "realism_index" in data:
+            print(
+                f"  实拍感={data['realism_index']:.2f} | 锐度={data['sharpness_score']:.2f} "
+                f"| 闪烁={data['flicker_score']:.3f} | 均亮={data['luma_mean']:.1f}"
+            )
+        if "reasons" in data and data["reasons"]:
+            print("  问题项: " + "; ".join(data["reasons"]))
+    elif isinstance(data, list):
+        for idx, item in enumerate(data, start=1):
+            if "short_id" in item:
+                print(
+                    f"[{item['short_id']}] {item['name']} "
+                    f"({item.get('width', 0)}x{item.get('height', 0)}, "
+                    f"{item.get('duration_sec', 0):.2f}s, {item.get('aspect_tag', '')})"
+                )
+            else:
+                r = item.get("rank", idx)
+                print(
+                    f"#{r} {Path(item['path']).name}: "
+                    f"实拍感={item['realism_index']:.2f} "
+                    f"(锐度={item['sharpness_score']:.2f}, 闪烁={item['flicker_score']:.3f})"
+                )
+
+
+def emit_error(exc: BaseException, *, as_json: bool) -> int:
+    """在 --json 模式下输出合法结构化错误信封，否则写 stderr。"""
+    if as_json:
+        envelope = {
+            "ok": False,
+            "error_type": type(exc).__name__,
+            "error": str(exc),
+            "fix_hint": infer_fix_hint(exc),
+        }
+        print(json.dumps(envelope, ensure_ascii=False, indent=2))
+    else:
+        print(f"[ERROR] {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"  提示: {infer_fix_hint(exc)}", file=sys.stderr)
+    return 2 if isinstance(exc, (argparse.ArgumentError, SystemExit)) else 1
+
+
+def attach_contact_sheet(
+    res: Any,
+    *,
+    enabled: bool,
+    ref_before: Path | None = None,
+    cut_frames: Sequence[int] | None = None,
+) -> None:
+    """若开启 --sheet 且成片已产出，自动生成视觉审查接触表并注入 detail.contact_sheet。"""
+    if not enabled or res.detail.get("contact_sheet"):
+        return
+    out_p = Path(res.output_path) if res.output_path else None
+    if out_p is None or not out_p.is_file():
+        return
+    sheet_png = api.sheet(
+        out_p,
+        ref_before=ref_before,
+        cut_frames=cut_frames,
+    )
+    res.detail["contact_sheet"] = str(sheet_png)

@@ -1,94 +1,73 @@
 # cadence-post
 
-**GPU-accelerated photorealistic post-processing, lossless dubbing, anti-pitfall comparison & beat-synced multicam mixing engine (Python SDK / CLI).**  
-**面向 AIGC 生成成片与短视频流水线的 WebGL2 GPU 真实感后期精加工、无损配乐、防坑多路对比与强拍多机位混剪双栖引擎。**
+**Agent-Native GPU photorealistic post-processing, lossless dubbing, anti-pitfall comparison & beat-synced multicam mixing weapon library (Python SDK / CLI / Global Agent Skill).**  
+**面向 AI Agent 原生调用（Agent-Native）的 WebGL2 GPU 真实感后期精加工、无损配乐、防坑多路对比与强拍多机位混剪武器库。**
 
 ---
 
-## ✨ Core Modules / 核心能力
+## 🤖 Agent-Native Golden Loop / Agent 黄金四步闭环
 
-1. **WebGL2 GPU Photorealistic PostFX (`postfx`)**
-   - Ports the 3-stage WebGL2 GLSL shader pipeline (`motion_blur` optical flow shutter, `film_grain` frequency-separated 35mm grain, `optical_trio` chromatic aberration + halation + vignette), with pure NumPy CPU fallback.
-   - Locks the blind-tested sweetspot preset (`film_grain.strength = 0.016`, `seed = 42`), automatically skips `motion_blur` on static images, and preserves original audio via `-c:a copy`.
-   - Uses dynamic ephemeral ports (`127.0.0.1:0`) and isolated Chrome user-data directories for safe multi-process execution.
-2. **Lossless Dubbing (`dub`)**
-   - Forces `-c:v copy` zero-loss video pass-through, handles `audio_start_sec` offsets, auto-trims long audio with `afade`, and auto-pads short audio with `apad`.
-3. **Anti-Pitfall Multi-View Comparison & Realism Scorer (`compare` / `score`)**
-   - Normalizes heterogeneous frame rates (including AI non-integer rates like `1000000/41667`) via `setpts=PTS-STARTPTS,fps={fps},trim=end_frame=...,setpts=N/({fps}*TB)` and enforces even cell/output dimensions.
-   - Computes objective `flicker_score`, `sharpness_score`, and `realism_index` rankings (`detail["rankings"]`).
-4. **Beat-Synced Multicam Mixer (`mix`)**
-   - Integrates with `cadence-cut` (with built-in pure NumPy kick-band FFT fallback), derives exact integer frame cuts (`24fps` default), disables `dissolve` on moving subjects by default (preferring `hard` or 4-frame `hblur`), cuts silent video first (`-an`), and dubs the full track in one pass.
-5. **Film Weave & Action-Triggered Stylize (`stylize`)**
-   - Co-prime sinusoidal film weave (`~2px`), energy- or `TriggerWindow`-driven `rgbashift` chromatic pulses (`<= 5px` @ 720p), and safe low-end accent (`bass + acompressor`, never `alimiter`).
-6. **Mechanical Output Verifier (`verify`)**
-   - Checks even dimensions, exact frame counts/duration, non-black tail frame (`tail_yavg`), and 1kHz mid-section audio Pearson correlation (`> 0.98`) via temp-file I/O.
+`cadence-post v0.2.0` is built for the workflow **"Human drops raw clips & intent → AI Agent locates, executes combos, visually inspects contact sheets, and delivers final video"**:
+
+1. **Fuzzy Media Radar (`scan` / `--dir`)**: Locate files by short trailing IDs (e.g. `"507"` for `v02c76...507.mp4`) sorted by `mtime` descending — no manual copying of messy filenames.
+2. **One-Command Combo Workflows (`finish` / `triage`)**:
+   - `finish`: Locates clip + runs WebGL2 GPU 3-stage postfx (`sweetspot` `grain=0.016`) + muxes audio directly during PNG re-encoding (zero intermediate MP4) + verifies + outputs Before/After contact sheet.
+   - `triage`: Auto-scans latest `N` candidates, ranks them by objective `realism_index`, produces a badge-annotated comparison MP4, and emits a contact sheet.
+3. **Multimodal Visual Self-Check (`detail.contact_sheet`)**: Every output command generates a lightweight `<=1600px` PNG contact sheet (`Before/After`, `(c-2, c, c+2)` cut-point anti-ghosting grid, or 5-frame strip) so multimodal Agents can visually verify no black tails, no double-exposure ghosts, and intact framing before replying.
+4. **Zero-Config Launcher (`bin/cadence-post.cmd`) & Structured Error Envelope**: Pure ASCII+CRLF launcher sets `PYTHONPATH` and `.venv` automatically; `--json` mode guarantees valid JSON envelopes (`{"ok": false, "error_type": ..., "error": ..., "fix_hint": ...}`) even on failures.
 
 ---
 
-## 📦 Installation / 安装
+## ✨ Core Capabilities / 核心武器库
 
-```bash
-pip install -e .
-# 可选安装 cadence-cut 以获得高精度MIR节拍/副歌联动
-pip install -e ".[cadence]"
-```
-
-> Dependencies: `numpy>=1.24` (optional `cadence-cut>=0.2.0`). System requirements: `ffmpeg` / `ffprobe` on `PATH`; optional `node` (>=18) + Chrome/Edge for `webgl2_gpu` acceleration.
+- **`scan` & `resolve`**: Latest media scanner & trailing-ID fuzzy resolver.
+- **`finish`**: Single-pass audio mux + WebGL2 GPU / NumPy CPU photorealistic postfx + Before/After contact sheet.
+- **`triage`**: Batch candidate ranking (`flicker_score`, `sharpness_score`, `realism_index`) + anti-pitfall side-by-side comparison.
+- **`postfx`**: 3-stage WebGL2 GLSL (`motion_blur`, `film_grain=0.016`, `optical_trio`), auto-skips `motion_blur` on static images, dynamic ephemeral ports (`127.0.0.1:0`), isolated Chrome profiles.
+- **`dub`**: Lossless `-c:v copy` video pass-through with `atrim+afade` / `apad` branches.
+- **`compare`**: 2~4 stream `hstack`/`vstack`/`grid` with `setpts=PTS-STARTPTS,fps={fps},trim=end_frame=...` normalization & even dimension enforcement.
+- **`mix`**: Beat-synced multicam mixer (`cadence-cut` + NumPy fallback), exact integer frame conservation (`360` frames @ 24fps/15s), blocks `dissolve` by default, cuts silent video first then dubs full audio.
+- **`stylize`**: Co-prime sinusoidal Film Weave + `TriggerWindow`/beat-energy `rgbashift` (`<=5px` @ 720p) + safe low-end accent (`bass + acompressor`, never `alimiter`).
+- **`sheet` / `score` / `verify`**: Standalone contact sheet generator, objective realism scorer, and 1kHz audio correlation + tail-luma verifier.
 
 ---
 
-## 🚀 Usage / 使用方式
+## 🚀 Quick Usage / 快速调用
 
-### 1. Standalone CLI
+### 1. Zero-Config Agent Launcher (Windows)
 
-```bash
-# 查看全量帮助与子命令
-python -m cadence_post --help
+```powershell
+# 1. 扫描目录拿短尾号
+"X:\ai_tool\cadence-post\bin\cadence-post.cmd" scan "D:\Downloads" --kind video --latest 5 --json
 
-# 1) WebGL2 GPU 真实感后期（单文件视频/静态图，或文件夹批量 --dry-run）
-cadence-post postfx input.mp4 -o out_fx.mp4 --preset sweetspot
-cadence-post postfx ./renders_dir --dry-run
+# 2. 一条龙完片（短尾号 507 + 配乐 + WebGL2 sweetspot + Before/After 接触表）
+"X:\ai_tool\cadence-post\bin\cadence-post.cmd" finish 507 -a bgm.mp3 --dir "D:\Downloads" -o "D:\out\507_final.mp4" --json
 
-# 2) 画面零损配乐 (-c:v copy)
-cadence-post dub video.mp4 bgm.mp3 -o dubbed.mp4 --audio-start 12.5
+# 3. 抽卡目录自动打分挑冠军 + 同播对比 + 接触表
+"X:\ai_tool\cadence-post\bin\cadence-post.cmd" triage "D:\gacha_clips" --latest 3 -o "D:\out\triage.mp4" --json
 
-# 3) 2~4 路防坑同播对比与实拍感排序
-cadence-post compare a.mp4 b.mp4 -o cmp.mp4 --layout hstack --badge
-
-# 4) 同曲多机位强拍混剪 (hard / 4帧 hblur)
-cadence-post mix cam_a.mp4 cam_b.mp4 --audio bgm.mp3 -o mix.mp4 --mode hblur --duration 15
-
-# 5) Film Weave 胶片微晃与动作触发色差
-cadence-post stylize input.mp4 -o styled.mp4 --preset film_weave
-
-# 6) 客观实拍感评分与成片机械验收
-cadence-post score cand_a.mp4 cand_b.mp4 --json
-cadence-post verify out_fx.mp4 --ref-audio input.mp4 --json
+# 4. 同曲多机位强拍混剪 (hard / 4帧 hblur，自动出切点鬼影审查接触表)
+"X:\ai_tool\cadence-post\bin\cadence-post.cmd" mix cam_a cam_b --dir "D:\cams" --audio bgm.mp3 -o "D:\out\mix.mp4" --mode hblur --json
 ```
 
 ### 2. Python SDK
 
 ```python
 import cadence_post as cp
-from cadence_post import TriggerWindow
 
-# 1. GPU 真实感后期（默认 sweetspot grain=0.016）
-res = cp.postfx("raw.mp4", "raw_fx.mp4", preset="sweetspot")
+# 模糊扫描与一步完片
+items = cp.scan("D:/Downloads", kind="video", latest=3)
+res = cp.finish("507", "D:/out/507_final.mp4", audio_input="bgm.mp3", search_dirs=["D:/Downloads"])
+print(res.ok, res.verify.audio_corr, res.detail["contact_sheet"])
 
-# 2. 多机位强拍混剪（精确 360 帧 @ 24fps）
-mix_res = cp.mix_multicam(["cam1.mp4", "cam2.mp4"], "mix.mp4", audio_path="bgm.wav", mode="hblur")
-
-# 3. 外部动作窗口触发色差（无缝对接骨骼/光流信号）
-st_res = cp.stylize(
-    "dance.mp4",
-    "dance_styled.mp4",
-    external_triggers=[TriggerWindow(start_sec=1.2, end_sec=1.55, intensity=0.95, label="kick")],
-)
-
-# 4. 多路对比与选片排序
-cmp_res = cp.compare(["v1.mp4", "v2.mp4"], "cmp.mp4", with_realism_badge=True)
-print(cmp_res.detail["rankings"])
+# 抽卡巡检自动择优
+triage_res = cp.triage("D:/gacha_clips", "D:/out/triage.mp4", latest=3)
+print(triage_res.detail["recommended_winner"])
 ```
+
+### 3. Global Agent Skill
+
+Skill definition lives at [skill/SKILL.md](skill/SKILL.md) and is synced to `C:\Users\13410\.agents\skills\cadence-post\SKILL.md`.
 
 ---
 

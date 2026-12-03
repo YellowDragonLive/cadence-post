@@ -1,4 +1,4 @@
-"""cadence-post: GPU 真实感后期精加工、无损配乐、防坑对比与强拍混剪引擎。"""
+"""cadence-post: Agent-Native GPU 真实感后期、无损配乐、防坑对比与强拍混剪引擎。"""
 
 from __future__ import annotations
 
@@ -7,11 +7,16 @@ from cadence_post.api import (
     compare,
     dub,
     extract_beats,
+    finish,
     mix_multicam,
     postfx,
     probe,
+    resolve,
+    scan,
     score_realism,
+    sheet,
     stylize,
+    triage,
     verify,
 )
 from cadence_post.presets import (
@@ -31,7 +36,7 @@ from cadence_post.types import (
     VerifyReport,
 )
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 
 __all__ = [
     "__version__",
@@ -49,12 +54,15 @@ __all__ = [
     "compare",
     "dub",
     "extract_beats",
+    "finish",
     "mix_multicam",
     "postfx",
     "probe",
-    "resolve_postfx_spec",
-    "resolve_stylize_spec",
+    "resolve",
+    "scan",
     "score_realism",
+    "sheet",
     "stylize",
+    "triage",
     "verify",
 ]

@@ -177,6 +177,8 @@ def apply_postfx(
     out_dir.mkdir(parents=True, exist_ok=True)
 
     ffmpeg = find_ffmpeg()
+    ref_audio_path: Path | None = None
+    ref_audio_start: float = 0.0
     try:
         if is_image:
             run_cmd(
