@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "cadence-post"
-version = "0.2.0"
+version = "0.3.0"
 description = "Agent-native GPU photorealistic post-processing, lossless dubbing, anti-pitfall comparison & beat-synced multicam mixing engine (SDK/CLI)."
 readme = "README.md"
 license = { text = "MIT" }

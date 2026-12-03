@@ -12,6 +12,8 @@ from cadence_post import api
 from cadence_post._cli_io import (
     add_agent_flags,
     attach_contact_sheet,
+    dispatch_extend_cmd,
+    dispatch_stylize_cmd,
     emit_error,
     emit_output,
     parse_size,
@@ -136,20 +138,43 @@ def build_parser() -> argparse.ArgumentParser:
     add_agent_flags(p_mix, with_dir=True, with_sheet=True)
 
     # 9. stylize
-    p_st = sub.add_parser("stylize", help="Film Weave 胶片微晃与动作/能量分级色差")
+    p_st = sub.add_parser("stylize", help="Film Weave 胶片微晃、动作色差或 TikTok 炫技大师")
     p_st.add_argument("video", nargs="?", default=None, help="输入视频路径或短尾号（配合 --last 可省略）")
     p_st.add_argument("-o", "--out", required=True, help="输出视频路径")
     p_st.add_argument(
         "--preset",
-        choices=["film_weave", "beat_punch", "action_trigger", "none"],
+        choices=["film_weave", "beat_punch", "action_trigger", "tiktok_master", "none"],
         default="film_weave",
     )
-    p_st.add_argument("--audio", default=None, help="节拍参考音频源")
+    p_st.add_argument("-a", "--audio", default=None, help="节拍参考/配乐音频源")
     p_st.add_argument("--max-shift", type=int, default=None, help="最大色差像素 (<=5 @720p)")
     p_st.add_argument("--punch", action="store_true", help="启用上半身锚点冲击缩放")
     p_st.add_argument("--audio-accent", action="store_true", help="启用安全重音母带 (bass+acompressor)")
     p_st.add_argument("--triggers-json", default=None, help="外部动作触发窗口 JSON 文件路径")
+    p_st.add_argument("--no-velocity", action="store_true", help="tiktok_master 下关闭曲线变速")
+    p_st.add_argument("--no-ghost", action="store_true", help="tiktok_master 下关闭赛博残影分身")
+    p_st.add_argument("--no-spectrum", action="store_true", help="tiktok_master 下关闭底部频谱条")
+    p_st.add_argument("--no-frame-hud", action="store_true", help="tiktok_master 下关闭四角取景框")
+    p_st.add_argument("--fade-out-black", action="store_true", help="显式开启片尾画面淡黑（默认关闭）")
     add_agent_flags(p_st, with_dir=True, with_sheet=True, with_last=True)
+
+    # 9b. extend (短视频四段式无缝循环延展，支持 --tiktok 一键直出炫技版)
+    p_ext = sub.add_parser("extend", help="短视频四段式无缝循环延展（如 11s->20s，可 --tiktok 炫技）")
+    p_ext.add_argument("video", nargs="?", default=None, help="输入短视频路径或短尾号（配合 --last 可省略）")
+    p_ext.add_argument("-o", "--out", required=True, help="输出延展视频路径")
+    p_ext.add_argument("--duration", type=float, default=20.0, help="目标时长秒数 (默认 20.0)")
+    p_ext.add_argument("--fps", type=int, default=24, help="输出帧率 (默认 24)")
+    p_ext.add_argument("-a", "--audio", default=None, help="可选配乐或参考视频（自动抽音轨）")
+    p_ext.add_argument("--audio-start", type=float, default=0.0, help="音频起始偏移秒数")
+    p_ext.add_argument("--fade-out", type=float, default=0.40, help="音频结尾淡出秒数")
+    p_ext.add_argument("--no-mirror", action="store_true", help="关闭第 3 段镜像近景变奏")
+    p_ext.add_argument("--tiktok", action="store_true", help="延展后一步直出 tiktok_master 炫技版")
+    p_ext.add_argument("--no-velocity", action="store_true", help="配合 --tiktok 关闭曲线变速")
+    p_ext.add_argument("--no-ghost", action="store_true", help="配合 --tiktok 关闭赛博残影分身")
+    p_ext.add_argument("--no-spectrum", action="store_true", help="配合 --tiktok 关闭底部频谱条")
+    p_ext.add_argument("--no-frame-hud", action="store_true", help="配合 --tiktok 关闭四角取景框")
+    p_ext.add_argument("--fade-out-black", action="store_true", help="显式开启片尾画面淡黑")
+    add_agent_flags(p_ext, with_dir=True, with_sheet=True, with_last=True)
 
     # 10. score
     p_sc = sub.add_parser("score", help="计算视频实拍感评分并排序选片")
@@ -356,39 +381,25 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         record_session(command="mix", res=res, source=v_list[0], audio=au, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
-    if args.subcommand == "stylize":
-        v_p = resolve_or_last(
-            args.video,
-            subcommand="stylize",
+    if args.subcommand == "extend":
+        return dispatch_extend_cmd(
+            args,
+            sdirs=sdirs,
+            want_sheet=want_sheet,
             use_last=use_last,
-            prefer_output=pref_out,
-            prefer_source=pref_src,
-            search_dirs=sdirs,
-            kind="video",
+            pref_out=pref_out,
+            pref_src=pref_src,
         )
-        au = api.resolve(args.audio, search_dirs=sdirs, kind="any") if args.audio else None
-        ext_triggers = None
-        if args.triggers_json:
-            raw_list = json.loads(Path(args.triggers_json).read_text(encoding="utf-8"))
-            ext_triggers = [TriggerWindow(**item) for item in raw_list]
-        overrides: dict[str, Any] = {}
-        if args.max_shift is not None:
-            overrides["max_shift_px"] = args.max_shift
-        if args.punch:
-            overrides["punch_enabled"] = True
-        if args.audio_accent:
-            overrides["audio_accent_enabled"] = True
-        res = api.stylize(
-            v_p,
-            args.out,
-            preset=args.preset,
-            external_triggers=ext_triggers,
-            audio_path=au,
-            **overrides,
+
+    if args.subcommand == "stylize":
+        return dispatch_stylize_cmd(
+            args,
+            sdirs=sdirs,
+            want_sheet=want_sheet,
+            use_last=use_last,
+            pref_out=pref_out,
+            pref_src=pref_src,
         )
-        attach_contact_sheet(res, enabled=want_sheet)
-        record_session(command="stylize", res=res, source=v_p, audio=au, search_dirs=sdirs)
-        return res, (0 if res.ok else 1)
 
     if args.subcommand == "score":
         if args.videos:

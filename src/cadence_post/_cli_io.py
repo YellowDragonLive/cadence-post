@@ -126,6 +126,126 @@ def record_session(
     )
 
 
+def dispatch_extend_cmd(
+    args: argparse.Namespace,
+    *,
+    sdirs: Sequence[str] | None,
+    want_sheet: bool,
+    use_last: bool,
+    pref_out: bool,
+    pref_src: bool,
+) -> tuple[Any, int]:
+    """执行 extend 子命令（支持 --tiktok 延展后一步直出炫技大师版）。"""
+    from cadence_post.core.ffmpeg_utils import make_temp_file
+
+    v_p = resolve_or_last(
+        args.video,
+        subcommand="extend",
+        use_last=use_last,
+        prefer_output=pref_out,
+        prefer_source=pref_src,
+        search_dirs=sdirs,
+        kind="video",
+    )
+    au = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs)
+    if args.tiktok:
+        tmp_ext = make_temp_file(suffix=".mp4", prefix="cp_ext_tk_")
+        try:
+            ext_res = api.extend(
+                v_p,
+                tmp_ext,
+                target_duration_sec=args.duration,
+                fps=args.fps,
+                audio_path=None,
+                mirror_zoom=not args.no_mirror,
+                verify=False,
+            )
+            res = api.stylize(
+                tmp_ext,
+                args.out,
+                preset="tiktok_master",
+                audio_path=au,
+                velocity_curve=not args.no_velocity,
+                ghost_clone=not args.no_ghost,
+                hud_spectrum=not args.no_spectrum,
+                hud_frame=not args.no_frame_hud,
+                fade_out_black=args.fade_out_black,
+            )
+            res.detail["extend_plan"] = ext_res.detail.get("plan")
+        finally:
+            try:
+                if tmp_ext.exists():
+                    tmp_ext.unlink()
+            except OSError:
+                pass
+    else:
+        res = api.extend(
+            v_p,
+            args.out,
+            target_duration_sec=args.duration,
+            fps=args.fps,
+            audio_path=au,
+            audio_start_sec=args.audio_start,
+            fade_out_sec=args.fade_out,
+            mirror_zoom=not args.no_mirror,
+        )
+    attach_contact_sheet(res, enabled=want_sheet)
+    record_session(command="extend", res=res, source=v_p, audio=au, search_dirs=sdirs)
+    return res, (0 if res.ok else 1)
+
+
+def dispatch_stylize_cmd(
+    args: argparse.Namespace,
+    *,
+    sdirs: Sequence[str] | None,
+    want_sheet: bool,
+    use_last: bool,
+    pref_out: bool,
+    pref_src: bool,
+) -> tuple[Any, int]:
+    """执行 stylize 子命令（覆盖 Film Weave / 动作触发 / TikTok 炫技大师）。"""
+    from cadence_post.types import TriggerWindow
+
+    v_p = resolve_or_last(
+        args.video,
+        subcommand="stylize",
+        use_last=use_last,
+        prefer_output=pref_out,
+        prefer_source=pref_src,
+        search_dirs=sdirs,
+        kind="video",
+    )
+    au = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs)
+    ext_triggers = None
+    if args.triggers_json:
+        raw_list = json.loads(Path(args.triggers_json).read_text(encoding="utf-8"))
+        ext_triggers = [TriggerWindow(**item) for item in raw_list]
+    overrides: dict[str, Any] = {
+        "velocity_curve": not args.no_velocity,
+        "ghost_clone": not args.no_ghost,
+        "hud_spectrum": not args.no_spectrum,
+        "hud_frame": not args.no_frame_hud,
+        "fade_out_black": args.fade_out_black,
+    }
+    if args.max_shift is not None:
+        overrides["max_shift_px"] = args.max_shift
+    if args.punch:
+        overrides["punch_enabled"] = True
+    if args.audio_accent:
+        overrides["audio_accent_enabled"] = True
+    res = api.stylize(
+        v_p,
+        args.out,
+        preset=args.preset,
+        external_triggers=ext_triggers,
+        audio_path=au,
+        **overrides,
+    )
+    attach_contact_sheet(res, enabled=want_sheet)
+    record_session(command="stylize", res=res, source=v_p, audio=au, search_dirs=sdirs)
+    return res, (0 if res.ok else 1)
+
+
 def infer_fix_hint(exc: BaseException) -> str:
     """根据异常类型与信息推断可供 AI Agent 直接自愈的操作建议。"""
     msg = str(exc)

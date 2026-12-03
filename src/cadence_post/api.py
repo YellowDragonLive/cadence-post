@@ -9,6 +9,7 @@ from cadence_post.core.beat_bridge import extract_beat_grid
 from cadence_post.core.compare import compare_videos
 from cadence_post.core.contact_sheet import generate_contact_sheet
 from cadence_post.core.dub import dub_video
+from cadence_post.core.extend import extend_video
 from cadence_post.core.locator import resolve_input, scan_media
 from cadence_post.core.multicam import mix_multicam
 from cadence_post.core.postfx_gpu import apply_postfx, batch_postfx
@@ -269,6 +270,36 @@ def compare(
     )
 
 
+def extend(
+    video_path: str | Path,
+    out_path: str | Path,
+    *,
+    target_duration_sec: float = 20.0,
+    fps: int = 24,
+    audio_path: str | Path | None = None,
+    audio_start_sec: float = 0.0,
+    fade_in_sec: float = 0.0,
+    fade_out_sec: float = 0.40,
+    mirror_zoom: bool = True,
+    zoom_ratio: float = 1.07,
+    verify: bool = True,
+) -> OperationResult:
+    """四段式无缝循环延展（正放 + Boomerang 倒放 + 镜像近景变奏 + L1 Match-Cut 接回终局定格）。"""
+    return extend_video(
+        video_path,
+        out_path,
+        target_duration_sec=target_duration_sec,
+        fps=fps,
+        audio_path=audio_path,
+        audio_start_sec=audio_start_sec,
+        fade_in_sec=fade_in_sec,
+        fade_out_sec=fade_out_sec,
+        mirror_zoom=mirror_zoom,
+        zoom_ratio=zoom_ratio,
+        verify=verify,
+    )
+
+
 def stylize(
     video_path: str | Path,
     out_path: str | Path,
@@ -295,6 +326,7 @@ __all__ = [
     "batch_postfx",
     "compare",
     "dub",
+    "extend",
     "extract_beats",
     "finish",
     "mix_multicam",

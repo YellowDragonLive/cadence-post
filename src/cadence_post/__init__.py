@@ -6,6 +6,7 @@ from cadence_post.api import (
     batch_postfx,
     compare,
     dub,
+    extend,
     extract_beats,
     finish,
     mix_multicam,
@@ -36,7 +37,7 @@ from cadence_post.types import (
     VerifyReport,
 )
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
@@ -53,6 +54,7 @@ __all__ = [
     "batch_postfx",
     "compare",
     "dub",
+    "extend",
     "extract_beats",
     "finish",
     "mix_multicam",

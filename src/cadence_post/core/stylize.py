@@ -92,7 +92,22 @@ def stylize_video(
     verify: bool = True,
     **spec_overrides: Any,
 ) -> OperationResult:
-    """为视频施加互质正弦 Film Weave 微晃、动作/能量分级色差与安全低频重音增强。"""
+    """为视频施加互质正弦 Film Weave 微晃、动作/能量分级色差或 TikTok 炫技大师预设。"""
+    if isinstance(preset, str) and preset.strip().lower() == "tiktok_master":
+        from cadence_post.core.tiktok_master import apply_tiktok_master
+
+        return apply_tiktok_master(
+            video_path,
+            out_path,
+            audio_path=audio_path,
+            velocity_curve=bool(spec_overrides.get("velocity_curve", True)),
+            ghost_clone=bool(spec_overrides.get("ghost_clone", True)),
+            hud_spectrum=bool(spec_overrides.get("hud_spectrum", True)),
+            hud_frame=bool(spec_overrides.get("hud_frame", True)),
+            fade_out_black=bool(spec_overrides.get("fade_out_black", False)),
+            verify=verify,
+        )
+
     t0 = time.perf_counter()
     src = Path(video_path)
     dst = Path(out_path)
