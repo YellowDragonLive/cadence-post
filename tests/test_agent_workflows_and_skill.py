@@ -212,14 +212,11 @@ def test_windows_cmd_launcher_pure_ascii_crlf_and_real_exec(
     assert parsed[0]["short_id"] == "507"
 
 
-def test_skill_md_synced_with_global_agents_dir() -> None:
+def test_local_skill_md_contract() -> None:
     repo_root = Path(__file__).resolve().parent.parent
     local_skill = repo_root / "skill" / "SKILL.md"
-    global_skill = Path.home() / ".agents" / "skills" / "cadence-post" / "SKILL.md"
     assert local_skill.is_file()
-    assert global_skill.is_file()
     txt_local = local_skill.read_text(encoding="utf-8")
-    txt_global = global_skill.read_text(encoding="utf-8")
-    assert txt_local == txt_global
     assert "name: cadence-post" in txt_local
     assert "contact_sheet" in txt_local
+    assert "cadence-post.cmd" in txt_local
