@@ -177,7 +177,7 @@ def stylize_video(
     cmd: list[str] = [ffmpeg, "-y", "-v", "error", "-i", str(src)]
     filter_parts: list[str] = [f"[0:v]{','.join(v_chains)}[vout]"]
 
-    # 4. 安全重音母带：严禁 alimiter，统一使用 bass + acompressor
+    # 4. 安全重音母带：禁用高前视延迟限制器，统一使用 bass + acompressor
     has_out_audio = info.has_audio
     use_accent_audio = bool(spec.audio_accent_enabled and info.has_audio)
     if use_accent_audio:

@@ -166,7 +166,7 @@ def mix_multicam(
         )
         seg_tags.append(out_tag)
 
-    # 3. 串联硬切或 xfade 甩镜转场（全程禁止片尾 fade=t=out 黑屏）
+    # 3. 串联硬切或 xfade 甩镜转场（全程禁止片尾黑屏淡出）
     if len(seg_tags) == 1:
         cur_tag = seg_tags[0]
     elif mode == "hard":

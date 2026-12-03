@@ -2,6 +2,18 @@
 
 from __future__ import annotations
 
+from cadence_post.api import (
+    batch_postfx,
+    compare,
+    dub,
+    extract_beats,
+    mix_multicam,
+    postfx,
+    probe,
+    score_realism,
+    stylize,
+    verify,
+)
 from cadence_post.presets import (
     POSTFX_PRESETS,
     STYLIZE_PRESETS,
@@ -33,6 +45,16 @@ __all__ = [
     "STYLIZE_PRESETS",
     "TriggerWindow",
     "VerifyReport",
+    "batch_postfx",
+    "compare",
+    "dub",
+    "extract_beats",
+    "mix_multicam",
+    "postfx",
+    "probe",
     "resolve_postfx_spec",
     "resolve_stylize_spec",
+    "score_realism",
+    "stylize",
+    "verify",
 ]

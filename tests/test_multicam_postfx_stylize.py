@@ -6,7 +6,9 @@ from pathlib import Path
 
 import pytest
 
+from cadence_post.cli import main as cli_main
 from cadence_post.core.multicam import mix_multicam
+from cadence_post.core.postfx_gpu import apply_postfx, batch_postfx, find_chrome, find_node
 from cadence_post.core.probe_and_verify import probe_media
 from cadence_post.core.stylize import stylize_video
 from cadence_post.types import TriggerWindow
@@ -99,3 +101,80 @@ def test_stylize_film_weave_and_external_triggers(
     assert res_t.detail["audio_accent_applied"] is True
     info_t = probe_media(out_trig)
     assert info_t.nb_frames == 120
+
+
+def test_postfx_static_image_skips_motion_blur_and_cpu_backend(
+    sample_png: Path,
+    tmp_path: Path,
+) -> None:
+    out_png = tmp_path / "img_fx.png"
+    res = apply_postfx(
+        sample_png,
+        out_png,
+        preset="sweetspot",
+        backend="numpy_cpu",
+        write_report=True,
+    )
+    assert res.ok, res.verify
+    assert res.detail["is_image"] is True
+    assert "motion_blur" not in res.detail["stages"]
+    assert res.detail["stages"] == ["film_grain", "optical_trio"]
+    assert res.detail["grain_strength"] == 0.016
+    assert out_png.is_file()
+    assert Path(res.detail["report_path"]).is_file()
+
+
+def test_postfx_webgl2_gpu_end_to_end_real_chrome(
+    postfx_clip_12f: Path,
+    tmp_path: Path,
+) -> None:
+    assert find_chrome() is not None, "本机应具备 Chrome/Edge 以验证 WebGL2 GPU 真跑"
+    assert find_node() is not None, "本机应具备 Node.js 以运行 WebGL2 驱动"
+
+    out_mp4 = tmp_path / "gpu_postfx_12f.mp4"
+    res = apply_postfx(
+        postfx_clip_12f,
+        out_mp4,
+        preset="sweetspot",
+        backend="webgl2_gpu",
+        write_report=True,
+    )
+    assert res.ok, res.verify
+    assert res.detail["backend"] == "webgl2_gpu"
+    assert res.detail["stages"] == ["motion_blur", "film_grain", "optical_trio"]
+    assert res.verify is not None
+    assert res.verify.nb_frames == 12
+    assert (res.verify.audio_corr or 0.0) > 0.98
+    drv = res.detail["driver"]
+    assert drv["backend"] == "webgl2_gpu"
+    assert drv["summary"]["applied"] is True
+    assert drv["summary"]["frames"] == 12
+    assert drv["httpPort"] not in (9444, 9555)
+    assert drv["cdpPort"] not in (9444, 9555)
+
+
+def test_batch_postfx_dry_run_and_cli_smoke(
+    fixtures_dir: Path,
+    landscape_video_4s: Path,
+    beat_wav_16s: Path,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    dry_res = batch_postfx(fixtures_dir, dry_run=True)
+    assert dry_res.ok
+    assert dry_res.detail["dry_run"] is True
+    assert dry_res.detail["count"] >= 2
+
+    # CLI score / verify / dub --json 冒烟
+    rc_score = cli_main(["score", str(landscape_video_4s), "--json"])
+    assert rc_score == 0
+    out_txt = capsys.readouterr().out
+    assert "realism_index" in out_txt
+
+    rc_verify = cli_main(["verify", str(landscape_video_4s), "--expected-frames", "120", "--json"])
+    assert rc_verify == 0
+
+    dub_out = tmp_path / "cli_dub.mp4"
+    rc_dub = cli_main(["dub", str(landscape_video_4s), str(beat_wav_16s), "-o", str(dub_out), "--json"])
+    assert rc_dub == 0
+    assert dub_out.is_file()
