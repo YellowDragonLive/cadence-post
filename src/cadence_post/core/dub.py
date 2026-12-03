@@ -10,6 +10,48 @@ from cadence_post.core.probe_and_verify import probe_media, verify_output
 from cadence_post.types import OperationResult
 
 
+def build_dub_audio_filter(
+    vdur: float,
+    adur: float,
+    *,
+    audio_start_sec: float = 0.0,
+    fade_in_sec: float = 0.0,
+    fade_out_sec: float = 0.30,
+) -> tuple[str, str, float]:
+    """构造无损配乐音频滤镜链（长裁切+afade / 短自动apad），返回 (filter_chain, branch, avail_sec)。"""
+    start_sec = max(0.0, float(audio_start_sec))
+    avail_audio = max(0.0, float(adur) - start_sec)
+    if avail_audio <= 0.05:
+        raise ValueError(
+            f"音频起点偏移 {start_sec:.2f}s 已超出音轨总长 {adur:.2f}s"
+        )
+
+    filters: list[str] = []
+    if avail_audio >= vdur:
+        end_sec = start_sec + vdur
+        filters.append(f"atrim=start={start_sec:.6f}:end={end_sec:.6f}")
+        filters.append("asetpts=PTS-STARTPTS")
+        if fade_in_sec > 0.0 and vdur > fade_in_sec + 0.05:
+            filters.append(f"afade=t=in:st=0:d={fade_in_sec:.4f}")
+        if fade_out_sec > 0.0 and vdur > fade_out_sec + 0.05:
+            st = max(0.0, vdur - fade_out_sec)
+            filters.append(f"afade=t=out:st={st:.4f}:d={fade_out_sec:.4f}")
+        branch = "trim"
+    else:
+        filters.append(f"atrim=start={start_sec:.6f}")
+        filters.append("asetpts=PTS-STARTPTS")
+        if fade_in_sec > 0.0 and avail_audio > fade_in_sec + 0.05:
+            filters.append(f"afade=t=in:st=0:d={fade_in_sec:.4f}")
+        if fade_out_sec > 0.0 and avail_audio > fade_out_sec + 0.05:
+            st = max(0.0, avail_audio - fade_out_sec)
+            filters.append(f"afade=t=out:st={st:.4f}:d={fade_out_sec:.4f}")
+        filters.append(f"apad=whole_dur={vdur:.6f}")
+        filters.append(f"atrim=0:{vdur:.6f}")
+        branch = "apad"
+
+    return ",".join(filters), branch, avail_audio
+
+
 def dub_video(
     video_path: str | Path,
     audio_path: str | Path,
@@ -39,36 +81,15 @@ def dub_video(
     vdur = float(v_info.duration_sec)
     adur = float(a_info.audio_duration_sec or a_info.duration_sec)
     start_sec = max(0.0, float(audio_start_sec))
-    avail_audio = max(0.0, adur - start_sec)
-    if avail_audio <= 0.05:
-        raise ValueError(
-            f"音频起点偏移 {start_sec:.2f}s 已超出音轨总长 {adur:.2f}s"
-        )
+    chain, branch, avail_audio = build_dub_audio_filter(
+        vdur,
+        adur,
+        audio_start_sec=start_sec,
+        fade_in_sec=fade_in_sec,
+        fade_out_sec=fade_out_sec,
+    )
 
-    filters: list[str] = []
-    if avail_audio >= vdur:
-        end_sec = start_sec + vdur
-        filters.append(f"atrim=start={start_sec:.6f}:end={end_sec:.6f}")
-        filters.append("asetpts=PTS-STARTPTS")
-        if fade_in_sec > 0.0 and vdur > fade_in_sec + 0.05:
-            filters.append(f"afade=t=in:st=0:d={fade_in_sec:.4f}")
-        if fade_out_sec > 0.0 and vdur > fade_out_sec + 0.05:
-            st = max(0.0, vdur - fade_out_sec)
-            filters.append(f"afade=t=out:st={st:.4f}:d={fade_out_sec:.4f}")
-        branch = "trim"
-    else:
-        filters.append(f"atrim=start={start_sec:.6f}")
-        filters.append("asetpts=PTS-STARTPTS")
-        if fade_in_sec > 0.0 and avail_audio > fade_in_sec + 0.05:
-            filters.append(f"afade=t=in:st=0:d={fade_in_sec:.4f}")
-        if fade_out_sec > 0.0 and avail_audio > fade_out_sec + 0.05:
-            st = max(0.0, avail_audio - fade_out_sec)
-            filters.append(f"afade=t=out:st={st:.4f}:d={fade_out_sec:.4f}")
-        filters.append(f"apad=whole_dur={vdur:.6f}")
-        filters.append(f"atrim=0:{vdur:.6f}")
-        branch = "apad"
-
-    filter_complex = f"[1:a]{','.join(filters)}[aout]"
+    filter_complex = f"[1:a]{chain}[aout]"
     ffmpeg = find_ffmpeg()
     run_cmd(
         [

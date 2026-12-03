@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 from typing import Any, Literal
 
+from cadence_post.core.dub import build_dub_audio_filter
 from cadence_post.core.ffmpeg_utils import (
     even_dim,
     find_ffmpeg,
@@ -123,6 +124,10 @@ def apply_postfx(
     backend: Literal["auto", "webgl2_gpu", "numpy_cpu"] = "auto",
     no_motion_blur: bool = False,
     grain_strength: float | None = None,
+    audio_input: str | Path | None = None,
+    audio_start_sec: float = 0.0,
+    fade_in_sec: float = 0.0,
+    fade_out_sec: float = 0.30,
     write_report: bool = True,
     verify: bool = True,
     **spec_overrides: Any,
@@ -239,24 +244,71 @@ def apply_postfx(
                 if info.fps_num > 0 and info.fps_den > 0
                 else f"{fps:.6f}"
             )
-            run_cmd(
+            vdur = float(info.duration_sec or (n_frames / max(1.0, fps)))
+            mux_cmd: list[str] = [
+                ffmpeg,
+                "-y",
+                "-v",
+                "error",
+                "-framerate",
+                fps_arg,
+                "-start_number",
+                "0",
+                "-i",
+                str(out_dir / "%05d.png"),
+            ]
+            audio_branch = "copy" if info.has_audio else "none"
+            ref_audio_path: Path | None = src if info.has_audio else None
+            ref_audio_start = 0.0
+            avail_audio = 0.0
+
+            if audio_input is not None:
+                a_src = Path(audio_input)
+                a_info = probe_media(a_src)
+                if not a_info.exists or not a_info.has_audio:
+                    raise ValueError(f"音频源缺失可用音轨: {a_src}")
+                adur = float(a_info.audio_duration_sec or a_info.duration_sec)
+                a_chain, audio_branch, avail_audio = build_dub_audio_filter(
+                    vdur,
+                    adur,
+                    audio_start_sec=audio_start_sec,
+                    fade_in_sec=fade_in_sec,
+                    fade_out_sec=fade_out_sec,
+                )
+                mux_cmd.extend(
+                    [
+                        "-i",
+                        str(a_src),
+                        "-filter_complex",
+                        f"[1:a]{a_chain}[aout]",
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "[aout]",
+                        "-c:a",
+                        "aac",
+                        "-b:a",
+                        "192k",
+                    ]
+                )
+                ref_audio_path = a_src if min(vdur, avail_audio) >= 1.4 else None
+                ref_audio_start = max(0.0, float(audio_start_sec))
+            else:
+                mux_cmd.extend(
+                    [
+                        "-i",
+                        str(src),
+                        "-map",
+                        "0:v:0",
+                        "-map",
+                        "1:a:0?",
+                        "-c:a",
+                        "copy",
+                    ]
+                )
+
+            mux_cmd.extend(
                 [
-                    ffmpeg,
-                    "-y",
-                    "-v",
-                    "error",
-                    "-framerate",
-                    fps_arg,
-                    "-start_number",
-                    "0",
-                    "-i",
-                    str(out_dir / "%05d.png"),
-                    "-i",
-                    str(src),
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "1:a:0?",
                     "-c:v",
                     "libx264",
                     "-pix_fmt",
@@ -265,13 +317,12 @@ def apply_postfx(
                     "medium",
                     "-crf",
                     "16",
-                    "-c:a",
-                    "copy",
                     "-movflags",
                     "+faststart",
                     str(dst),
                 ]
             )
+            run_cmd(mux_cmd)
     finally:
         shutil.rmtree(work_dir, ignore_errors=True)
         shutil.rmtree(profile_dir, ignore_errors=True)
@@ -281,9 +332,10 @@ def apply_postfx(
     if verify:
         rep = verify_output(
             dst,
-            ref_audio=src if (not is_image and info.has_audio) else None,
+            ref_audio=ref_audio_path if not is_image else None,
+            ref_audio_start_sec=ref_audio_start,
             expected_frames=1 if is_image else n_frames,
-            min_audio_corr=0.98,
+            min_audio_corr=0.95 if audio_input is not None else 0.98,
         )
         ok = rep.ok
 
