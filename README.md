@@ -1,7 +1,16 @@
 # cadence-post
 
 **Agent-Native GPU photorealistic post-processing, lossless dubbing, anti-pitfall comparison & beat-synced multicam mixing weapon library (Python SDK / CLI / Global Agent Skill).**  
-**面向 AI Agent 原生调用（Agent-Native）的 WebGL2 GPU 真实感后期精加工、无损配乐、防坑多路对比与强拍多机位混剪武器库。**
+**面向 AI Agent 原生调用（Agent-Native）的 WebGL2 GPU 真实感后期精加工、无损配乐、短视频自然收尾与强拍多机位混剪武器库。**
+
+---
+
+## 🧭 五仓星型架构定位与职责边界（Architecture & Boundaries）
+
+- **本仓唯一职责（2D 后期剪辑与声画收尾大师）**：专注 2D 像素级后期精修（胶片颗粒/运动模糊/光学三件套）、无损配乐、抖音卡点变速与 HUD、多机位混剪，以及**短视频工业级自然收尾**（`reverb_freeze` 重拍定格+空间混响余尾 / `speed_ramp_freeze` 曲线降速落定 / `seamless_loop` 零黑场莫比乌斯循环）。
+- **标准输入契约**：3D 或 AI 渲染成片 `.mp4` + 伴奏音频 `.wav/.mp3` + **可选上游拍点网格** `--beats-json`（`cadence_beats.v1`）。
+- **标准输出契约**：通过机械校验（无黑尾、帧数守恒、音画同步）的社媒最终成片 `.mp4` + 视觉抽检接触表 `.png`。
+- **绝对禁区（绝不越界）**：**绝不碰 `.vmd`/`.pmx` 3D 资产、绝不访问主仓 `library.db`、绝不横向硬编码 import `cadence-cut` 源码**（未传 `--beats-json` 时使用内置轻量 NumPy 测拍兜底）。双平台统一入口：`bin/cadence-post`（POSIX）/ `bin/cadence-post.cmd`（Windows）。
 
 ---
 

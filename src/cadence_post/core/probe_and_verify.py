@@ -196,11 +196,14 @@ def audio_sample_correlation(
     sr: int = 1000,
     trim_edge_sec: float = 0.5,
     b_start_sec: float = 0.0,
+    corr_max_sec: float | None = None,
 ) -> float:
     """计算两路音轨在避开首尾淡入淡出区段后的样本级 Pearson 互相关系数。"""
     sig_a = _decode_pcm_f32_temp(Path(media_a), sr=sr, start_sec=0.0)
     sig_b = _decode_pcm_f32_temp(Path(media_b), sr=sr, start_sec=max(0.0, float(b_start_sec)))
     n = min(len(sig_a), len(sig_b))
+    if corr_max_sec is not None and float(corr_max_sec) > 0.2:
+        n = min(n, int(round(float(corr_max_sec) * sr)))
     if n < 32:
         return 0.0
 
@@ -231,6 +234,7 @@ def verify_output(
     min_tail_luma: float = 5.0,
     min_audio_corr: float = 0.95,
     check_non_black_tail: bool = True,
+    corr_max_sec: float | None = None,
 ) -> VerifyReport:
     """对成片执行全方位机械验收（文件存在、偶数尺寸、帧数/时长、末帧非黑与音频对齐）。"""
     out = Path(output_path)
@@ -277,6 +281,7 @@ def verify_output(
                 sr=1000,
                 trim_edge_sec=0.5,
                 b_start_sec=ref_audio_start_sec,
+                corr_max_sec=corr_max_sec,
             )
             if audio_corr < min_audio_corr:
                 reasons.append(

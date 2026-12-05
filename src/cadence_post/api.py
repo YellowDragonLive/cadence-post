@@ -12,6 +12,7 @@ from cadence_post.core.dub import dub_video
 from cadence_post.core.extend import extend_video
 from cadence_post.core.locator import resolve_input, scan_media
 from cadence_post.core.multicam import mix_multicam
+from cadence_post.core.outro import OutroMode, apply_outro
 from cadence_post.core.postfx_gpu import apply_postfx, batch_postfx
 from cadence_post.core.probe_and_verify import (
     evaluate_realism,
@@ -114,13 +115,13 @@ def extract_beats(
     media_path: str | Path,
     *,
     every_n_beats: int = 4,
-    prefer_cadence_cut: bool = True,
+    beats_json: str | Path | None = None,
 ) -> BeatGrid:
-    """提取 BPM、节拍与强拍时间网格（优先联动 cadence-cut，缺依赖时回退 NumPy）。"""
+    """提取 BPM、节拍与强拍时间网格（优先读取 `--beats-json`，否则使用内置纯 NumPy 检测）。"""
     return extract_beat_grid(
         media_path,
         every_n_beats=every_n_beats,
-        prefer_cadence_cut=prefer_cadence_cut,
+        beats_json=beats_json,
     )
 
 
@@ -296,6 +297,30 @@ def extend(
         fade_out_sec=fade_out_sec,
         mirror_zoom=mirror_zoom,
         zoom_ratio=zoom_ratio,
+        verify=verify,
+    )
+
+
+def outro(
+    video_path: str | Path,
+    out_path: str | Path,
+    *,
+    mode: OutroMode = "live_reverb",
+    audio_path: str | Path | None = None,
+    beats_json: str | Path | None = None,
+    freeze_sec: float = 0.85,
+    voice_end_sec: float | None = None,
+    verify: bool = True,
+) -> OperationResult:
+    """短视频自然收尾（全 3D 活体混响余韵 / 重拍定格 / 曲线降速 / 零黑场无缝循环）。"""
+    return apply_outro(
+        video_path,
+        out_path,
+        mode=mode,
+        audio_path=audio_path,
+        beats_json=beats_json,
+        freeze_sec=freeze_sec,
+        voice_end_sec=voice_end_sec,
         verify=verify,
     )
 

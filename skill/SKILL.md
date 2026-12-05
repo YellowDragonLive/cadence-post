@@ -5,8 +5,8 @@ description: "Agent-Native 音视频后期精加工武器库：对已有 AI 生�
 
 # cadence-post — Agent-Native 视频后期薄入口
 
-> **零配置直呼入口**：`"X:\ai_tool\cadence-post\bin\cadence-post.cmd"`（自动挂 `.venv` 与 `cadence-cut`，优先走 RTX `h264_nvenc` 硬编加速，任意目录直呼，全命令支持 `--json`）。
-> **能力边界**：专攻「已有素材的 Post-AI 精加工、比选、混剪与验收」；不做从零生视频、不做长剧粗剪叙事。
+> **双平台统一入口**：`bin/cadence-post`（macOS/Linux） / `bin/cadence-post.cmd`（Windows，零跨仓 `PYTHONPATH` 耦合，优先走 RTX `h264_nvenc` 硬编，全命令支持 `--json`）。
+> **唯一职责与禁区**：2D 后期剪辑与声画收尾大师——吃 `.mp4 + .wav + 可选 --beats-json`，专攻去 AI 塑料感、卡点炫技、无损配乐与短视频收尾（`outro` / `--outro reverb_freeze|speed_ramp_freeze|seamless_loop`）；**绝不碰 `.vmd`/`.pmx` 3D 资产与主仓数据库**。
 
 ## 1. 意图路由表（先查表，严禁手搓临时 FFmpeg 脚本）
 

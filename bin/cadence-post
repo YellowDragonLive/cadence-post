@@ -1,0 +1,15 @@
+#!/usr/bin/env sh
+set -eu
+SCRIPT_DIR=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+REPO_ROOT=$(CDPATH= cd -- "$SCRIPT_DIR/.." && pwd)
+export PYTHONPATH="$REPO_ROOT/src${PYTHONPATH:+:$PYTHONPATH}"
+export PYTHONUTF8=1
+export PYTHONIOENCODING=utf-8
+if [ -x "$REPO_ROOT/.venv/bin/python" ]; then
+  PY_EXE="$REPO_ROOT/.venv/bin/python"
+elif [ -x "$REPO_ROOT/../vmd_studio_repo/backend/.venv/bin/python" ]; then
+  PY_EXE="$REPO_ROOT/../vmd_studio_repo/backend/.venv/bin/python"
+else
+  PY_EXE="python3"
+fi
+exec "$PY_EXE" -m cadence_post "$@"

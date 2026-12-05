@@ -1,7 +1,8 @@
-"""节拍桥接器：优先直连 cadence-cut 引擎，缺失时无缝回退至纯 NumPy 底鼓相位检测。"""
+"""节拍桥接器：优先直读上游 `cadence_beats.v1` JSON（零跨仓源码耦合、零重复解码），未提供时回退内置纯 NumPy 底鼓相位检测。"""
 
 from __future__ import annotations
 
+import json
 import wave
 from pathlib import Path
 
@@ -172,45 +173,53 @@ def analyze_beats_numpy_fallback(
     )
 
 
+def load_beats_json(
+    beats_json_path: str | Path,
+    *,
+    every_n_beats: int = 4,
+) -> BeatGrid:
+    """直接读取上游 `cadence-cut --export-beats` 产出的 `cadence_beats.v1` JSON。"""
+    p = Path(beats_json_path)
+    if not p.is_file():
+        raise FileNotFoundError(f"拍点网格 JSON 文件不存在: {p}")
+    data = json.loads(p.read_text(encoding="utf-8"))
+    beats_sec = [round(float(t), 4) for t in (data.get("beats_sec") or [])]
+    downbeats_raw = data.get("downbeats_sec")
+    if downbeats_raw:
+        downbeats_sec = [round(float(t), 4) for t in downbeats_raw]
+    else:
+        step = max(1, int(every_n_beats))
+        bar_mod = int(data.get("bar_mod") or 0) % step if beats_sec else 0
+        downbeats_sec = [beats_sec[i] for i in range(bar_mod, len(beats_sec), step)]
+    bpm = round(float(data.get("bpm") or 120.0), 2)
+    phase_sec = round(float(data.get("phase_sec") if data.get("phase_sec") is not None else (beats_sec[0] if beats_sec else 0.0)), 4)
+    strengths = [round(float(v), 4) for v in (data.get("beat_strengths") or [1.0] * len(beats_sec))]
+    return BeatGrid(
+        bpm=bpm,
+        phase_sec=phase_sec,
+        beats_sec=beats_sec,
+        downbeats_sec=downbeats_sec,
+        beat_strengths=strengths,
+        source="beats_json",
+    )
+
+
 def extract_beat_grid(
     media_path: str | Path,
     *,
     every_n_beats: int = 4,
-    prefer_cadence_cut: bool = True,
+    beats_json: str | Path | None = None,
 ) -> BeatGrid:
-    """提取媒体的精确 BPM、节拍时间点、强拍与每拍归一化能量。"""
+    """提取媒体的精确 BPM、节拍时间点与强拍网格（优先读取 `--beats-json`，否则使用内置纯 NumPy 检测）。"""
+    if beats_json is not None and str(beats_json).strip():
+        return load_beats_json(beats_json, every_n_beats=every_n_beats)
+
     src = Path(media_path)
     if not src.is_file():
         raise FileNotFoundError(f"媒体文件不存在: {src}")
 
     tmp_wav = _extract_wav_mono_temp(src, sr=22050)
     try:
-        samples, sr = _read_wav_mono(tmp_wav)
-        if prefer_cadence_cut:
-            try:
-                import cadence_cut  # type: ignore
-
-                analysis = cadence_cut.analyze(tmp_wav, sr=22050)
-                beats_sec = [round(float(b), 4) for b in analysis.tempo.beats_sec]
-                if beats_sec:
-                    bar_mod = int(analysis.tempo.bar_mod)
-                    step = max(1, int(every_n_beats))
-                    start_idx = bar_mod % min(step, len(beats_sec))
-                    downbeats_sec = [
-                        beats_sec[i] for i in range(start_idx, len(beats_sec), step)
-                    ]
-                    strengths = _compute_beat_strengths(samples, sr, beats_sec)
-                    return BeatGrid(
-                        bpm=round(float(analysis.tempo.bpm), 2),
-                        phase_sec=beats_sec[0],
-                        beats_sec=beats_sec,
-                        downbeats_sec=downbeats_sec,
-                        beat_strengths=strengths,
-                        source="cadence_cut",
-                    )
-            except Exception:
-                pass
-
         return analyze_beats_numpy_fallback(tmp_wav, every_n_beats=every_n_beats)
     finally:
         try:

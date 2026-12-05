@@ -100,11 +100,15 @@ def stylize_video(
             video_path,
             out_path,
             audio_path=audio_path,
+            beats_json=spec_overrides.get("beats_json"),
             velocity_curve=bool(spec_overrides.get("velocity_curve", True)),
             ghost_clone=bool(spec_overrides.get("ghost_clone", True)),
             hud_spectrum=bool(spec_overrides.get("hud_spectrum", True)),
             hud_frame=bool(spec_overrides.get("hud_frame", True)),
+            clean_aesthetic=bool(spec_overrides.get("clean_aesthetic", False)),
+            fade_in_black=bool(spec_overrides.get("fade_in_black", True)),
             fade_out_black=bool(spec_overrides.get("fade_out_black", False)),
+            fade_out_audio=bool(spec_overrides.get("fade_out_audio", True)),
             verify=verify,
         )
 
@@ -117,7 +121,11 @@ def stylize_video(
     if not info.exists or info.is_image or info.width <= 0 or info.duration_sec <= 0.0:
         raise ValueError(f"无效输入视频文件: {src}")
 
-    spec = resolve_stylize_spec(preset, **spec_overrides)
+    import dataclasses
+
+    valid_keys = {f.name for f in dataclasses.fields(StylizeSpec)}
+    filtered_ov = {k: v for k, v in spec_overrides.items() if k in valid_keys}
+    spec = resolve_stylize_spec(preset, **filtered_ov)
     w = even_dim(info.width)
     h = even_dim(info.height)
     dur = float(info.duration_sec)
@@ -179,44 +187,49 @@ def stylize_video(
 
     # 3. 动作/能量分级色差（硬上限 <=5px @ <=720p）
     tmp_cmd_file: Path | None = None
-    if spec.chromatic_enabled:
-        if events:
-            tmp_cmd_file = make_temp_file(suffix=".cmd", prefix="cp_cshift_")
-            _write_sendcmd_script(tmp_cmd_file, events, base_px)
-            cmd_esc = ff_escape_filter_path(tmp_cmd_file)
-            v_chains.append(f"sendcmd=f='{cmd_esc}'")
-        v_chains.append(f"rgbashift@cshift=rh={base_px}:bh=-{base_px}")
-
-    v_chains.append("format=yuv420p")
-
-    ffmpeg = find_ffmpeg()
-    cmd: list[str] = [ffmpeg, "-y", "-v", "error", "-i", str(src)]
-    filter_parts: list[str] = [f"[0:v]{','.join(v_chains)}[vout]"]
-
-    # 4. 安全重音母带：禁用高前视延迟限制器，统一使用 bass + acompressor
-    has_out_audio = info.has_audio
-    use_accent_audio = bool(spec.audio_accent_enabled and info.has_audio)
-    if use_accent_audio:
-        a_chain = (
-            f"bass=g={float(spec.bass_gain_db):.2f}:f={float(spec.bass_freq_hz):.1f},"
-            "acompressor=threshold=0.8:ratio=6:attack=10:release=150,volume=0.9"
-        )
-        filter_parts.append(f"[0:a]{a_chain}[aout]")
-
-    cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[vout]"])
-    if has_out_audio:
-        if use_accent_audio:
-            cmd.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k"])
-        else:
-            cmd.extend(["-map", "0:a:0", "-c:a", "copy"])
-    else:
-        cmd.append("-an")
-
-    enc_args, active_encoder = video_encode_args(crf=18, preset="medium")
-    cmd.extend(enc_args)
-    cmd.extend(["-movflags", "+faststart", str(dst)])
-
     try:
+        if spec.chromatic_enabled:
+            if events:
+                tmp_cmd_file = make_temp_file(suffix=".cmd", prefix="cp_cshift_")
+                _write_sendcmd_script(tmp_cmd_file, events, base_px)
+                cmd_esc = ff_escape_filter_path(tmp_cmd_file)
+                v_chains.append(f"sendcmd=f='{cmd_esc}'")
+            v_chains.append(f"rgbashift@cshift=rh={base_px}:bh=-{base_px}")
+
+        v_chains.append("format=yuv420p")
+
+        ffmpeg = find_ffmpeg()
+        cmd: list[str] = [ffmpeg, "-y", "-v", "error", "-i", str(src)]
+        use_ext_audio = audio_src is not None and audio_src != src
+        if use_ext_audio:
+            cmd.extend(["-i", str(audio_src)])
+        filter_parts: list[str] = [f"[0:v]{','.join(v_chains)}[vout]"]
+
+        # 4. 安全重音母带与外部收口音轨混入：禁用高前视延迟限制器
+        a_in = "1:a" if use_ext_audio else "0:a"
+        has_out_audio = use_ext_audio or info.has_audio
+        use_accent_audio = bool(spec.audio_accent_enabled and has_out_audio)
+        if use_accent_audio:
+            a_chain = (
+                f"bass=g={float(spec.bass_gain_db):.2f}:f={float(spec.bass_freq_hz):.1f},"
+                "acompressor=threshold=0.8:ratio=6:attack=10:release=150,volume=0.9"
+            )
+            filter_parts.append(f"[{a_in}]{a_chain}[aout]")
+
+        cmd.extend(["-filter_complex", ";".join(filter_parts), "-map", "[vout]"])
+        if has_out_audio:
+            if use_accent_audio:
+                cmd.extend(["-map", "[aout]", "-c:a", "aac", "-b:a", "192k", "-shortest"])
+            elif use_ext_audio:
+                cmd.extend(["-map", "1:a:0", "-c:a", "aac", "-b:a", "192k", "-shortest"])
+            else:
+                cmd.extend(["-map", "0:a:0", "-c:a", "copy"])
+        else:
+            cmd.append("-an")
+
+        enc_args, active_encoder = video_encode_args(crf=18, preset="medium")
+        cmd.extend(enc_args)
+        cmd.extend(["-movflags", "+faststart", str(dst)])
         run_cmd(cmd)
     finally:
         if tmp_cmd_file is not None:
@@ -231,6 +244,7 @@ def stylize_video(
     if verify:
         rep = verify_output(
             dst,
+            ref_audio=audio_src if use_ext_audio else None,
             expected_frames=info.nb_frames,
             expected_duration=dur,
             duration_tol_sec=0.25,

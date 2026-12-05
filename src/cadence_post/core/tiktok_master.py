@@ -37,7 +37,8 @@ def velocity_curve_source_frame(
 ) -> int:
     """在相邻鼓点锚点间执行「慢放定格 -> 加速冲刺」非线性时间映射且严格守恒总时长。"""
     t = frame_idx / max(fps, 1.0)
-    if len(beat_anchors_sec) < 2:
+    max_t = max_frame / max(fps, 1.0)
+    if len(beat_anchors_sec) < 2 or (max_t - t) < 2.0:
         return min(max_frame, max(0, frame_idx))
     for i in range(len(beat_anchors_sec) - 1):
         t0, t1 = beat_anchors_sec[i], beat_anchors_sec[i + 1]
@@ -267,15 +268,21 @@ def apply_tiktok_master(
     out_path: str | Path,
     *,
     audio_path: str | Path | None = None,
+    beats_json: str | Path | None = None,
     velocity_curve: bool = True,
     ghost_clone: bool = True,
     hud_spectrum: bool = True,
     hud_frame: bool = True,
+    clean_aesthetic: bool = False,
+    fade_in_black: bool = True,
     fade_out_black: bool = False,
+    fade_out_audio: bool = True,
     verify: bool = True,
 ) -> OperationResult:
-    """应用 TikTok 卡点炫技大师全套特效（相位锁定缩放/震屏/色差/闪白 + 曲线变速/残影/频谱 HUD）。"""
+    """应用 TikTok 卡点炫技大师或纯净电影感母带（clean_aesthetic 关闭干扰 HUD/频闪，保留轻呼吸律动）。"""
     t0 = time.perf_counter()
+    if clean_aesthetic:
+        velocity_curve = ghost_clone = hud_spectrum = hud_frame = False
     src = Path(video_path)
     info = probe_media(src)
     if not info.exists or info.is_image or info.width <= 0:
@@ -287,7 +294,13 @@ def apply_tiktok_master(
     dur = info.duration_sec if info.duration_sec > 0.0 else (info.nb_frames / fps)
 
     audio_src = Path(audio_path) if audio_path is not None else (src if info.has_audio else None)
-    if audio_src is not None and probe_media(audio_src).has_audio:
+    if beats_json is not None and str(beats_json).strip():
+        grid = extract_beat_grid(audio_src or src, every_n_beats=4, beats_json=beats_json)
+        beat_p = 60.0 / max(grid.bpm, 60.0)
+        t0_beat = grid.phase_sec
+        beat_times = grid.beats_sec
+        bpm = grid.bpm
+    elif audio_src is not None and probe_media(audio_src).has_audio:
         grid = extract_beat_grid(audio_src, every_n_beats=4)
         beat_p = 60.0 / max(grid.bpm, 60.0)
         t0_beat = grid.phase_sec
@@ -340,23 +353,32 @@ def apply_tiktok_master(
         dt2_t = f"mod(mod(t-{t0_beat:.4f},{bar2_p:.4f})+{bar2_p:.4f},{bar2_p:.4f})"
         dt4_t = f"mod(mod(t-{drop_t0:.4f},{bar4_p:.4f})+{bar4_p:.4f},{bar4_p:.4f})"
 
-        v_ops = [
-            (
-                f"zoompan=z='1.0+0.12*exp(-{dt1}*9.5)*gt(in_time,{gate_t:.3f})"
-                f"+0.05*exp(-{dt4}*8.0)*gt(in_time,{drop_t0:.3f})':"
-                f"x='iw/2-(iw/zoom/2)+10*sin(in_time*95)*exp(-{dt2}*14)*gt(in_time,{drop_t0:.3f})':"
-                f"y='ih*0.36-(ih*0.36/zoom)+7*cos(in_time*115)*exp(-{dt2}*14)*gt(in_time,{drop_t0:.3f})':"
-                f"d=1:s={w}x{h}:fps={fps:.4f}"
-            ),
-            f"rgbashift=rh={-rgb_px}:bh={rgb_px}:rv=2:bv=-2:enable='gt(t,{drop_t0:.3f})*lt({dt2_t},0.13)'",
-            (
-                f"eq=contrast=1.10:saturation=1.14:"
-                f"brightness='0.14*exp(-{dt1_t}*15)*gt(t,{drop_t0:.3f})"
-                f"+0.09*exp(-{dt4_t}*12)*gt(t,{drop_t0:.3f})':eval=frame"
-            ),
-            "vignette=PI/5",
-            "fade=t=in:st=0:d=0.30",
-        ]
+        if clean_aesthetic:
+            v_ops = [
+                f"zoompan=z='1.0+0.038*exp(-{dt1}*10.0)*gt(in_time,{gate_t:.3f})':x='iw/2-(iw/zoom/2)':y='ih*0.36-(ih*0.36/zoom)':d=1:s={w}x{h}:fps={fps:.4f}",
+                f"rgbashift=rh=-2:bh=2:rv=0:bv=0:enable='gt(t,{drop_t0:.3f})*lt({dt4_t},0.09)'",
+                f"eq=contrast=1.06:saturation=1.08:brightness='0.032*exp(-{dt4_t}*10)*gt(t,{drop_t0:.3f})':eval=frame",
+                "vignette=PI/6",
+            ]
+        else:
+            v_ops = [
+                (
+                    f"zoompan=z='1.0+0.12*exp(-{dt1}*9.5)*gt(in_time,{gate_t:.3f})"
+                    f"+0.05*exp(-{dt4}*8.0)*gt(in_time,{drop_t0:.3f})':"
+                    f"x='iw/2-(iw/zoom/2)+10*sin(in_time*95)*exp(-{dt2}*14)*gt(in_time,{drop_t0:.3f})':"
+                    f"y='ih*0.36-(ih*0.36/zoom)+7*cos(in_time*115)*exp(-{dt2}*14)*gt(in_time,{drop_t0:.3f})':"
+                    f"d=1:s={w}x{h}:fps={fps:.4f}"
+                ),
+                f"rgbashift=rh={-rgb_px}:bh={rgb_px}:rv=2:bv=-2:enable='gt(t,{drop_t0:.3f})*lt({dt2_t},0.13)'",
+                (
+                    f"eq=contrast=1.10:saturation=1.14:"
+                    f"brightness='0.14*exp(-{dt1_t}*15)*gt(t,{drop_t0:.3f})"
+                    f"+0.09*exp(-{dt4_t}*12)*gt(t,{drop_t0:.3f})':eval=frame"
+                ),
+                "vignette=PI/5",
+            ]
+        if fade_in_black:
+            v_ops.append("fade=t=in:st=0:d=0.30")
         if fade_out_black and dur > 0.6:
             v_ops.append(f"fade=t=out:st={max(0.0, dur - 0.35):.3f}:d=0.35")
         v_ops.append("format=yuv420p")
@@ -384,11 +406,11 @@ def apply_tiktok_master(
         if audio_src is not None and probe_media(audio_src).has_audio:
             cmd.extend(["-i", str(audio_src)])
             fade_st = max(0.0, dur - 0.40)
+            a_tail = f",afade=t=out:st={fade_st:.6f}:d=0.40" if fade_out_audio else ""
             a_ops = (
                 f"[1:a]atrim=0:{dur:.6f},asetpts=PTS-STARTPTS,"
                 f"bass=g=4:f=95:w=0.6,treble=g=3.5:f=6000:w=0.6,"
-                f"acompressor=threshold=0.85:ratio=4:attack=10:release=120,"
-                f"afade=t=out:st={fade_st:.6f}:d=0.40[aout]"
+                f"acompressor=threshold=0.85:ratio=4:attack=10:release=120{a_tail}[aout]"
             )
             fc_parts.append(a_ops)
             cmd.extend(

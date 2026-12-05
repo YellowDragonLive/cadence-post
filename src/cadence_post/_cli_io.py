@@ -148,47 +148,80 @@ def dispatch_extend_cmd(
         kind="video",
     )
     au = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs)
-    if args.tiktok:
-        tmp_ext = make_temp_file(suffix=".mp4", prefix="cp_ext_tk_")
-        try:
-            ext_res = api.extend(
+    outro_mode = str(getattr(args, "outro", "none") or "none")
+    beats_json = getattr(args, "beats_json", None)
+    freeze_sec = float(getattr(args, "freeze_sec", 0.85) or 0.85)
+    out_target = args.out
+    tmp_pre_outro = make_temp_file(suffix=".mp4", prefix="cp_ext_outro_") if outro_mode != "none" else None
+    stage_out = tmp_pre_outro if tmp_pre_outro is not None else out_target
+    try:
+        if args.tiktok:
+            tmp_ext = make_temp_file(suffix=".mp4", prefix="cp_ext_tk_")
+            try:
+                ext_res = api.extend(
+                    v_p,
+                    tmp_ext,
+                    target_duration_sec=args.duration,
+                    fps=args.fps,
+                    audio_path=None,
+                    mirror_zoom=not args.no_mirror,
+                    verify=False,
+                )
+                res = api.stylize(
+                    tmp_ext,
+                    stage_out,
+                    preset="tiktok_master",
+                    audio_path=au,
+                    beats_json=beats_json,
+                    velocity_curve=not args.no_velocity,
+                    ghost_clone=not args.no_ghost,
+                    hud_spectrum=not args.no_spectrum,
+                    hud_frame=not args.no_frame_hud,
+                    fade_in_black=(outro_mode != "seamless_loop"),
+                    fade_out_black=args.fade_out_black,
+                    fade_out_audio=(outro_mode == "none"),
+                    verify=(outro_mode == "none"),
+                )
+                res.detail["extend_plan"] = ext_res.detail.get("plan")
+            finally:
+                try:
+                    if tmp_ext.exists():
+                        tmp_ext.unlink()
+                except OSError:
+                    pass
+        else:
+            res = api.extend(
                 v_p,
-                tmp_ext,
+                stage_out,
                 target_duration_sec=args.duration,
                 fps=args.fps,
-                audio_path=None,
-                mirror_zoom=not args.no_mirror,
-                verify=False,
-            )
-            res = api.stylize(
-                tmp_ext,
-                args.out,
-                preset="tiktok_master",
                 audio_path=au,
-                velocity_curve=not args.no_velocity,
-                ghost_clone=not args.no_ghost,
-                hud_spectrum=not args.no_spectrum,
-                hud_frame=not args.no_frame_hud,
-                fade_out_black=args.fade_out_black,
+                audio_start_sec=args.audio_start,
+                fade_out_sec=0.0 if outro_mode != "none" else args.fade_out,
+                mirror_zoom=not args.no_mirror,
+                verify=(outro_mode == "none"),
             )
-            res.detail["extend_plan"] = ext_res.detail.get("plan")
-        finally:
+        if outro_mode != "none":
+            if tmp_pre_outro is None or not tmp_pre_outro.is_file():
+                raise RuntimeError("extend 前级中间视频未生成，无法串联短视频收尾")
+            ext_plan = res.detail.get("extend_plan") or res.detail.get("plan")
+            res = api.outro(
+                tmp_pre_outro,
+                out_target,
+                mode=outro_mode,  # type: ignore[arg-type]
+                audio_path=None,
+                beats_json=beats_json,
+                freeze_sec=freeze_sec,
+            )
+            if ext_plan is not None:
+                res.detail["extend_plan"] = ext_plan
+    finally:
+        if tmp_pre_outro is not None:
             try:
-                if tmp_ext.exists():
-                    tmp_ext.unlink()
+                if tmp_pre_outro.exists():
+                    tmp_pre_outro.unlink()
             except OSError:
                 pass
-    else:
-        res = api.extend(
-            v_p,
-            args.out,
-            target_duration_sec=args.duration,
-            fps=args.fps,
-            audio_path=au,
-            audio_start_sec=args.audio_start,
-            fade_out_sec=args.fade_out,
-            mirror_zoom=not args.no_mirror,
-        )
     attach_contact_sheet(res, enabled=want_sheet)
     record_session(command="extend", res=res, source=v_p, audio=au, search_dirs=sdirs)
     return res, (0 if res.ok else 1)
@@ -204,6 +237,7 @@ def dispatch_stylize_cmd(
     pref_src: bool,
 ) -> tuple[Any, int]:
     """执行 stylize 子命令（覆盖 Film Weave / 动作触发 / TikTok 炫技大师）。"""
+    from cadence_post.core.ffmpeg_utils import make_temp_file
     from cadence_post.types import TriggerWindow
 
     v_p = resolve_or_last(
@@ -216,31 +250,108 @@ def dispatch_stylize_cmd(
         kind="video",
     )
     au = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs)
+    outro_mode = str(getattr(args, "outro", "none") or "none")
+    beats_json = getattr(args, "beats_json", None)
+    freeze_sec = float(getattr(args, "freeze_sec", 0.85) or 0.85)
+    voice_end_sec = getattr(args, "voice_end_sec", None)
     ext_triggers = None
     if args.triggers_json:
         raw_list = json.loads(Path(args.triggers_json).read_text(encoding="utf-8"))
         ext_triggers = [TriggerWindow(**item) for item in raw_list]
-    overrides: dict[str, Any] = {
-        "velocity_curve": not args.no_velocity,
-        "ghost_clone": not args.no_ghost,
-        "hud_spectrum": not args.no_spectrum,
-        "hud_frame": not args.no_frame_hud,
-        "fade_out_black": args.fade_out_black,
-    }
+    is_tk = str(args.preset).strip().lower() == "tiktok_master"
+    overrides: dict[str, Any] = {}
+    if is_tk:
+        overrides.update(
+            {
+                "beats_json": beats_json,
+                "velocity_curve": not args.no_velocity,
+                "ghost_clone": not args.no_ghost,
+                "hud_spectrum": not args.no_spectrum,
+                "hud_frame": not args.no_frame_hud,
+                "clean_aesthetic": bool(getattr(args, "clean", False)),
+                "fade_in_black": (outro_mode != "seamless_loop"),
+                "fade_out_black": args.fade_out_black,
+                "fade_out_audio": (outro_mode == "none"),
+            }
+        )
     if args.max_shift is not None:
         overrides["max_shift_px"] = args.max_shift
     if args.punch:
         overrides["punch_enabled"] = True
     if args.audio_accent:
         overrides["audio_accent_enabled"] = True
-    res = api.stylize(
-        v_p,
-        args.out,
-        preset=args.preset,
-        external_triggers=ext_triggers,
-        audio_path=au,
-        **overrides,
-    )
+
+    if outro_mode in ("live_reverb", "natural_tail"):
+        # 单遍直出：先准备自然收口/大厅混响音轨，再单次跑 stylize 避免二次有损转码
+        from cadence_post.core.outro import build_live_reverb_audio, build_natural_tail_audio
+        from cadence_post.core.probe_and_verify import probe_media
+
+        v_info = probe_media(v_p)
+        aud_src = au if au is not None else (v_p if v_info.has_audio else None)
+        tmp_lr_wav = make_temp_file(suffix=".wav", prefix="cp_sty_out_") if aud_src is not None else None
+        try:
+            eff_au = au
+            cut_s = float(voice_end_sec) if (voice_end_sec is not None and 0.5 < float(voice_end_sec) < v_info.duration_sec - 0.15) else max(0.5, v_info.duration_sec - max(0.4, freeze_sec))
+            if aud_src is not None and tmp_lr_wav is not None:
+                if outro_mode == "natural_tail":
+                    build_natural_tail_audio(aud_src, tmp_lr_wav, target_dur_sec=v_info.duration_sec, fade_sec=0.30)
+                else:
+                    build_live_reverb_audio(aud_src, tmp_lr_wav, voice_end_sec=cut_s, total_dur_sec=v_info.duration_sec)
+                eff_au = tmp_lr_wav
+            res = api.stylize(
+                v_p,
+                args.out,
+                preset=args.preset,
+                external_triggers=ext_triggers,
+                audio_path=eff_au,
+                verify=True,
+                **overrides,
+            )
+            res.detail["outro_mode"] = outro_mode
+            if outro_mode == "live_reverb":
+                res.detail["cut_sec"] = round(cut_s, 3)
+                res.detail["tail_sec"] = round(max(0.0, v_info.duration_sec - cut_s), 3)
+        finally:
+            if tmp_lr_wav is not None:
+                try:
+                    tmp_lr_wav.unlink(missing_ok=True)
+                except OSError:
+                    pass
+        attach_contact_sheet(res, enabled=want_sheet)
+        record_session(command="stylize", res=res, source=v_p, audio=au, search_dirs=sdirs)
+        return res, (0 if res.ok else 1)
+
+    tmp_mid = make_temp_file(suffix=".mp4", prefix="cp_sty_outro_") if outro_mode != "none" else None
+    try:
+        res = api.stylize(
+            v_p,
+            tmp_mid if tmp_mid is not None else args.out,
+            preset=args.preset,
+            external_triggers=ext_triggers,
+            audio_path=au,
+            verify=(outro_mode == "none"),
+            **overrides,
+        )
+        if outro_mode != "none":
+            if tmp_mid is None or not tmp_mid.is_file():
+                raise RuntimeError("stylize 前级中间视频未生成，无法串联短视频收尾")
+            sty_detail = dict(res.detail)
+            res = api.outro(
+                tmp_mid,
+                args.out,
+                mode=outro_mode,  # type: ignore[arg-type]
+                audio_path=None,
+                beats_json=beats_json,
+                freeze_sec=freeze_sec,
+            )
+            res.detail["stylize"] = sty_detail
+    finally:
+        if tmp_mid is not None:
+            try:
+                if tmp_mid.exists():
+                    tmp_mid.unlink()
+            except OSError:
+                pass
     attach_contact_sheet(res, enabled=want_sheet)
     record_session(command="stylize", res=res, source=v_p, audio=au, search_dirs=sdirs)
     return res, (0 if res.ok else 1)

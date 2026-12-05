@@ -64,16 +64,30 @@ def test_probe_verify_and_realism(landscape_video_4s: Path, sample_png: Path) ->
     assert score.sharpness_score > 0.5
 
 
-def test_beat_bridge_cadence_cut_and_numpy_fallback(beat_wav_16s: Path) -> None:
-    # 1. 验证优先联动 cadence-cut 成功且 BPM 接近 120
-    grid_cc = extract_beat_grid(beat_wav_16s, every_n_beats=4, prefer_cadence_cut=True)
-    assert grid_cc.source == "cadence_cut"
-    assert abs(grid_cc.bpm - 120.0) < 2.5
-    assert len(grid_cc.beats_sec) >= 24
-    assert len(grid_cc.downbeats_sec) >= 6
-    assert len(grid_cc.beat_strengths) == len(grid_cc.beats_sec)
+def test_beat_bridge_beats_json_and_numpy_fallback(beat_wav_16s: Path, tmp_path: Path) -> None:
+    import json
 
-    # 2. 验证纯 NumPy 兜底独立函数同样精确检测 120 BPM
+    # 1. 验证优先读取上游 cadence_beats.v1 JSON（零跨仓耦合）
+    bp = tmp_path / "beats.json"
+    bp.write_text(
+        json.dumps(
+            {
+                "schema": "cadence_beats.v1",
+                "bpm": 120.0,
+                "phase_sec": 0.0,
+                "beats_sec": [round(i * 0.5, 4) for i in range(32)],
+                "downbeats_sec": [round(i * 2.0, 4) for i in range(8)],
+            }
+        ),
+        encoding="utf-8",
+    )
+    grid_j = extract_beat_grid(beat_wav_16s, every_n_beats=4, beats_json=bp)
+    assert grid_j.source == "beats_json"
+    assert abs(grid_j.bpm - 120.0) < 0.1
+    assert len(grid_j.beats_sec) == 32
+    assert len(grid_j.downbeats_sec) == 8
+
+    # 2. 验证内置纯 NumPy 测拍独立精确检测 120 BPM
     grid_np = analyze_beats_numpy_fallback(beat_wav_16s, every_n_beats=4)
     assert grid_np.source == "numpy_fallback"
     assert abs(grid_np.bpm - 120.0) < 3.0
