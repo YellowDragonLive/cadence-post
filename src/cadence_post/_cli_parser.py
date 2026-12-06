@@ -163,14 +163,40 @@ def build_parser() -> argparse.ArgumentParser:
     add_agent_flags(p_ext, with_dir=True, with_sheet=True, with_last=True)
 
     # 9c. outro
-    p_out = sub.add_parser("outro", help="短视频自然收尾（重拍极值定格+空间混响余尾 / 曲线降速 / 零黑场无缝循环）")
+    p_out = sub.add_parser("outro", help="多平台与短视频自然收尾（B 站长片渐隐/大厅混响 / 抖音瞬卡/循环 / 定格余韵）")
     p_out.add_argument("video", nargs="?", default=None, help="输入视频路径或短尾号（配合 --last 可省略）")
     p_out.add_argument("-o", "--out", required=True, help="输出视频路径")
-    p_out.add_argument("--mode", choices=["live_reverb", "reverb_freeze", "speed_ramp_freeze", "seamless_loop"], default="live_reverb", help="收尾招式（默认 live_reverb）")
+    p_out.add_argument(
+        "--mode",
+        choices=[
+            "live_reverb",
+            "reverb_freeze",
+            "speed_ramp_freeze",
+            "seamless_loop",
+            "douyin_snap",
+            "musical_log_fade",
+            "stage_reverb_throw",
+        ],
+        default="live_reverb",
+        help="收尾招式（默认 live_reverb）",
+    )
+    p_out.add_argument(
+        "--profile",
+        choices=["auto", "douyin_loop", "douyin_snap", "bilibili_stage", "ai_ref"],
+        default=None,
+        help="多平台听觉收尾路由档位（传入时自动覆盖 --mode 与 --curtain-sec）",
+    )
+    p_out.add_argument(
+        "--stage-audio",
+        choices=["log_fade", "reverb_throw"],
+        default="log_fade",
+        help="bilibili_stage 下的听觉尾声风格（log_fade 渐隐 / reverb_throw 剧场混响）",
+    )
+    p_out.add_argument("--curtain-sec", type=float, default=4.0, help="B 站舞台收尾尾声窗长（秒，默认 4.0）")
     p_out.add_argument("-a", "--audio", default=None, help="可选外部参考/伴奏音频")
     p_out.add_argument("--beats-json", default=None, help="可选：上游 cadence_beats.v1 拍点网格 JSON")
     p_out.add_argument("--freeze-sec", type=float, default=0.85, help="定格混响余尾时长（秒，默认 0.85）")
-    p_out.add_argument("--voice-end-sec", type=float, default=None, help="配合 live_reverb 的主唱结束秒数")
+    p_out.add_argument("--voice-end-sec", type=float, default=None, help="配合 live_reverb / stage_reverb_throw 的主唱结束秒数")
     p_out.add_argument("--no-verify", action="store_true", help="跳过出片验证")
     add_agent_flags(p_out, with_dir=True, with_sheet=True, with_last=True)
 

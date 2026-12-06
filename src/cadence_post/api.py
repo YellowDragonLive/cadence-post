@@ -12,7 +12,7 @@ from cadence_post.core.dub import dub_video
 from cadence_post.core.extend import extend_video
 from cadence_post.core.locator import resolve_input, scan_media
 from cadence_post.core.multicam import mix_multicam
-from cadence_post.core.outro import OutroMode, apply_outro
+from cadence_post.core.outro import OutroMode, OutroProfile, StageAudioStyle, apply_outro
 from cadence_post.core.postfx_gpu import apply_postfx, batch_postfx
 from cadence_post.core.probe_and_verify import (
     evaluate_realism,
@@ -310,9 +310,12 @@ def outro(
     beats_json: str | Path | None = None,
     freeze_sec: float = 0.85,
     voice_end_sec: float | None = None,
+    profile: OutroProfile | str | None = None,
+    stage_audio_style: StageAudioStyle = "log_fade",
+    curtain_sec: float = 4.0,
     verify: bool = True,
 ) -> OperationResult:
-    """短视频自然收尾（全 3D 活体混响余韵 / 重拍定格 / 曲线降速 / 零黑场无缝循环）。"""
+    """多平台与短视频自然收尾（支持 profile 自动分流、B 站舞台渐隐/大厅混响与抖音瞬卡/循环）。"""
     return apply_outro(
         video_path,
         out_path,
@@ -321,6 +324,9 @@ def outro(
         beats_json=beats_json,
         freeze_sec=freeze_sec,
         voice_end_sec=voice_end_sec,
+        profile=profile,
+        stage_audio_style=stage_audio_style,
+        curtain_sec=curtain_sec,
         verify=verify,
     )
 
@@ -355,6 +361,7 @@ __all__ = [
     "extract_beats",
     "finish",
     "mix_multicam",
+    "outro",
     "postfx",
     "probe",
     "resolve",

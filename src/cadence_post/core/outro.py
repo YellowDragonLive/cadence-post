@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import time
 from pathlib import Path
-from typing import Literal
 
 import numpy as np
 
@@ -23,10 +22,17 @@ from cadence_post.core.ffmpeg_utils import (
     run_cmd,
     video_encode_args,
 )
+from cadence_post.core.outro_stage import (
+    STAGE_OUTRO_MODES,
+    OutroMode,
+    OutroProfile,
+    StageAudioStyle,
+    apply_profile_or_stage_outro,
+    read_beats_tail_decay_flag,
+    resolve_outro_profile,
+)
 from cadence_post.core.probe_and_verify import probe_media, verify_output
 from cadence_post.types import OperationResult
-
-OutroMode = Literal["live_reverb", "reverb_freeze", "speed_ramp_freeze", "seamless_loop"]
 
 
 def _smoothstep5(u: float) -> float:
@@ -143,23 +149,9 @@ def build_live_reverb_audio(
     )
     run_cmd(
         [
-            ffmpeg,
-            "-y",
-            "-v",
-            "error",
-            "-i",
-            str(audio_src),
-            "-filter_complex",
-            fc,
-            "-map",
-            "[aout]",
-            "-ac",
-            "2",
-            "-ar",
-            "44100",
-            "-acodec",
-            "pcm_s16le",
-            str(out_wav),
+            ffmpeg, "-y", "-v", "error", "-i", str(audio_src),
+            "-filter_complex", fc, "-map", "[aout]",
+            "-ac", "2", "-ar", "44100", "-acodec", "pcm_s16le", str(out_wav),
         ]
     )
     return out_wav
@@ -174,9 +166,12 @@ def apply_outro(
     beats_json: str | Path | None = None,
     freeze_sec: float = 0.85,
     voice_end_sec: float | None = None,
+    profile: OutroProfile | str | None = None,
+    stage_audio_style: StageAudioStyle = "log_fade",
+    curtain_sec: float = 4.0,
     verify: bool = True,
 ) -> OperationResult:
-    """对成片施加短视频工业级自然收尾（reverb_freeze / speed_ramp_freeze / seamless_loop）。"""
+    """对成片施加多平台与短视频自然收尾（支持 profile 自动分流与 7 种收尾招式）。"""
     t0 = time.perf_counter()
     src = Path(video_path)
     info = probe_media(src)
@@ -186,12 +181,48 @@ def apply_outro(
     w = even_dim(info.width)
     h = even_dim(info.height)
     fps = info.fps if info.fps > 1.0 else 24.0
+    dur_est = info.duration_sec if info.duration_sec > 0.0 else (info.nb_frames / fps)
     dst = Path(out_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
     ffmpeg = find_ffmpeg()
-    enc_args, active_encoder = video_encode_args(crf=18, preset="medium")
     audio_src = Path(audio_path) if audio_path is not None else (src if info.has_audio else None)
     has_aud = audio_src is not None and probe_media(audio_src).has_audio
+
+    resolved_profile: str | None = None
+    use_native_tail = False
+    norm_profile = str(profile).strip().lower() if profile is not None else ""
+    if norm_profile and norm_profile != "none":
+        resolved = resolve_outro_profile(
+            norm_profile,
+            width=info.width,
+            height=info.height,
+            duration_sec=dur_est,
+            has_tail_decay=read_beats_tail_decay_flag(beats_json),
+            stage_audio_style=stage_audio_style,
+            curtain_sec=curtain_sec,
+        )
+        mode = resolved["mode"]
+        curtain_sec = float(resolved["curtain_sec"])
+        resolved_profile = str(resolved["profile"])
+        use_native_tail = bool(resolved["use_native_tail"])
+
+    if mode in STAGE_OUTRO_MODES:
+        return apply_profile_or_stage_outro(
+            src,
+            dst,
+            info,
+            mode=mode,
+            audio_src=audio_src,
+            has_aud=has_aud,
+            voice_end_sec=voice_end_sec,
+            curtain_sec=curtain_sec,
+            resolved_profile=resolved_profile,
+            use_native_tail=use_native_tail,
+            verify=verify,
+            t0=t0,
+        )
+
+    enc_args, active_encoder = video_encode_args(crf=18, preset="medium")
 
     if mode == "live_reverb":
         # 全 3D 活体余韵收尾：画面 100% -c:v copy 零死图冻结，音轨在 voice_end_sec 后平滑切入立体声大厅混响
@@ -247,41 +278,20 @@ def apply_outro(
                 f"[1:a]apad=pad_dur=2.0,atrim=0:{dur:.6f},asetpts=PTS-STARTPTS,"
                 f"afade=t=in:st=0:d=0.04,afade=t=out:st={f_out:.6f}:d=0.08[aout]"
             )
-            cmd.extend(
-                [
-                    "-filter_complex",
-                    a_fc,
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "[aout]",
-                    "-c:v",
-                    "copy",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "192k",
-                    "-shortest",
-                    "-movflags",
-                    "+faststart",
-                    str(dst),
-                ]
-            )
+            cmd.extend([
+                "-filter_complex", a_fc, "-map", "0:v:0", "-map", "[aout]",
+                "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-movflags", "+faststart", str(dst),
+            ])
         else:
             cmd.extend(["-c:v", "copy", "-an", "-movflags", "+faststart", str(dst)])
         run_cmd(cmd)
         rep = (
             verify_output(
-                dst,
-                ref_audio=audio_src if has_aud else None,
+                dst, ref_audio=audio_src if has_aud else None,
                 expected_frames=info.nb_frames if info.nb_frames > 0 else None,
-                expected_duration=dur,
-                duration_tol_sec=0.30,
-                check_non_black_tail=True,
-                min_audio_corr=0.88,
+                expected_duration=dur, duration_tol_sec=0.30, check_non_black_tail=True, min_audio_corr=0.88,
             )
-            if verify
-            else None
+            if verify else None
         )
         return OperationResult(
             ok=(rep.ok if rep else dst.is_file()),
@@ -290,7 +300,7 @@ def apply_outro(
             elapsed_ms=int((time.perf_counter() - t0) * 1000),
             message="短视频无缝循环收尾完成（零黑场 + 无咔哒音频首尾平滑）",
             verify=rep,
-            detail={"mode": mode, "duration_sec": round(dur, 3)},
+            detail={"mode": mode, "profile": resolved_profile, "duration_sec": round(dur, 3)},
         )
 
     # 解码原片 RGB24 至 %TEMP% 临时文件
@@ -298,23 +308,7 @@ def apply_outro(
     tmp_out = make_temp_file(suffix=".rgb", prefix="cp_outro_out_")
     tmp_wav = make_temp_file(suffix=".wav", prefix="cp_outro_aud_") if has_aud else None
     try:
-        run_cmd(
-            [
-                ffmpeg,
-                "-y",
-                "-v",
-                "error",
-                "-i",
-                str(src),
-                "-vf",
-                f"scale={w}:{h}",
-                "-f",
-                "rawvideo",
-                "-pix_fmt",
-                "rgb24",
-                str(tmp_in),
-            ]
-        )
+        run_cmd([ffmpeg, "-y", "-v", "error", "-i", str(src), "-vf", f"scale={w}:{h}", "-f", "rawvideo", "-pix_fmt", "rgb24", str(tmp_in)])
         frame_bytes = w * h * 3
         raw = np.fromfile(tmp_in, dtype=np.uint8)
         n_src = len(raw) // frame_bytes
@@ -371,61 +365,21 @@ def apply_outro(
 
         total_dur = total_frames / fps
         cmd = [
-            ffmpeg,
-            "-y",
-            "-v",
-            "error",
-            "-f",
-            "rawvideo",
-            "-pix_fmt",
-            "rgb24",
-            "-s",
-            f"{w}x{h}",
-            "-r",
-            f"{fps:.4f}",
-            "-i",
-            str(tmp_out),
+            ffmpeg, "-y", "-v", "error", "-f", "rawvideo", "-pix_fmt", "rgb24",
+            "-s", f"{w}x{h}", "-r", f"{fps:.4f}", "-i", str(tmp_out),
         ]
         if has_aud and audio_src is not None and tmp_wav is not None:
             _build_reverb_tail_audio(audio_src, tmp_wav, cut_sec=cut_sec, tail_sec=tail_sec)
-            cmd.extend(
-                [
-                    "-i",
-                    str(tmp_wav),
-                    "-map",
-                    "0:v:0",
-                    "-map",
-                    "1:a:0",
-                    *enc_args,
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-c:a",
-                    "aac",
-                    "-b:a",
-                    "192k",
-                    "-t",
-                    f"{total_dur:.6f}",
-                    "-movflags",
-                    "+faststart",
-                    str(dst),
-                ]
-            )
+            cmd.extend([
+                "-i", str(tmp_wav), "-map", "0:v:0", "-map", "1:a:0",
+                *enc_args, "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
+                "-t", f"{total_dur:.6f}", "-movflags", "+faststart", str(dst),
+            ])
         else:
-            cmd.extend(
-                [
-                    "-map",
-                    "0:v:0",
-                    "-an",
-                    *enc_args,
-                    "-pix_fmt",
-                    "yuv420p",
-                    "-t",
-                    f"{total_dur:.6f}",
-                    "-movflags",
-                    "+faststart",
-                    str(dst),
-                ]
-            )
+            cmd.extend([
+                "-map", "0:v:0", "-an", *enc_args, "-pix_fmt", "yuv420p",
+                "-t", f"{total_dur:.6f}", "-movflags", "+faststart", str(dst),
+            ])
         run_cmd(cmd)
     finally:
         for tp in (tmp_in, tmp_out, tmp_wav):

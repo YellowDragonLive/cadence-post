@@ -246,6 +246,9 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             beats_json=args.beats_json,
             freeze_sec=args.freeze_sec,
             voice_end_sec=args.voice_end_sec,
+            profile=args.profile,
+            stage_audio_style=args.stage_audio,
+            curtain_sec=args.curtain_sec,
             verify=not args.no_verify,
         )
         attach_contact_sheet(res, enabled=want_sheet)
