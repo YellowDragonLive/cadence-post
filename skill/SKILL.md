@@ -19,6 +19,7 @@ description: "Agent-Native 音视频后期精加工武器库：对已有 AI 生�
 | 单文件/文件夹批量去塑料味（图自动跳光流） | `postfx <文件或目录> -o "<输出>" --preset sweetspot --json` |
 | 同曲多机位强拍卡点交替混剪（15s 无黑尾） | `mix <cam1> <cam2> --audio <bgm> --mode hard\|hblur -o "<out.mp4>" --json` |
 | 短视频无缝延展（如 11s→20s，可加 `--tiktok` 炫技） | `extend <视频> --duration 20 -a <bgm> [--tiktok] -o "<out.mp4>" --json` |
+| AI 成片 1080p 电影调色 + 去重帧正放倒放无限循环 | `pingpong <视频> -a <bgm> --preset golden_sunset\|birch_autumn\|neutral_film -o "<out.mp4>" --json` |
 | 加胶片微晃 / TikTok 曲线变速残影频谱炫技 | `stylize <视频> --preset film_weave\|tiktok_master -o "<out.mp4>" --json` |
 | 追问「给刚才胜出那条配歌 / 降一半噪点」 | 省略输入路径直接加 `--last`（如 `finish --last --grain 0.008 -o "<out.mp4>" --json`） |
 

@@ -13,6 +13,7 @@ from cadence_post.core.extend import extend_video
 from cadence_post.core.locator import resolve_input, scan_media
 from cadence_post.core.multicam import mix_multicam
 from cadence_post.core.outro import OutroMode, OutroProfile, StageAudioStyle, apply_outro
+from cadence_post.core.pingpong import PingPongPreset, pingpong_master
 from cadence_post.core.postfx_gpu import apply_postfx, batch_postfx
 from cadence_post.core.probe_and_verify import (
     evaluate_realism,
@@ -353,6 +354,36 @@ def stylize(
     )
 
 
+def pingpong(
+    video_path: str | Path,
+    out_path: str | Path,
+    *,
+    audio_path: str | Path | None = None,
+    single_out: str | Path | None = None,
+    loop_sec: float | None = None,
+    preset: PingPongPreset | str = "golden_sunset",
+    size: tuple[int, int] = (1080, 1920),
+    fps: int = 30,
+    crf: int = 16,
+    encoder: str = "auto",
+    verify: bool = True,
+) -> OperationResult:
+    """1080p 电影级后期精修与去重单帧正放/倒放（Ping-Pong）零缝无限循环母带。"""
+    return pingpong_master(
+        video_path,
+        out_path,
+        audio_path=audio_path,
+        single_out=single_out,
+        loop_sec=loop_sec,
+        preset=preset,
+        size=size,
+        fps=fps,
+        crf=crf,
+        encoder=encoder,
+        verify=verify,
+    )
+
+
 __all__ = [
     "batch_postfx",
     "compare",
@@ -362,6 +393,7 @@ __all__ = [
     "finish",
     "mix_multicam",
     "outro",
+    "pingpong",
     "postfx",
     "probe",
     "resolve",

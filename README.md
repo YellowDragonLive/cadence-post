@@ -37,6 +37,7 @@
 - **`compare`**: 2~4 stream `hstack`/`vstack`/`grid` with `setpts=PTS-STARTPTS,fps={fps},trim=end_frame=...` normalization & even dimension enforcement.
 - **`mix`**: Beat-synced multicam mixer (`cadence-cut` + NumPy fallback), exact integer frame conservation (`360` frames @ 24fps/15s), blocks `dissolve` by default, cuts silent video first then dubs full audio.
 - **`stylize`**: Co-prime sinusoidal Film Weave + `TriggerWindow`/beat-energy `rgbashift` (`<=5px` @ 720p) + safe low-end accent (`bass + acompressor`, never `alimiter`).
+- **`pingpong`**: 1080p Lanczos upscale + cinematic grading (`golden_sunset` / `birch_autumn` / `neutral_film` / `none`) + deduplicated-frame forward/reverse Ping-Pong seamless infinite loop (`2N-2` frames, zero 2-frame stutter) + `-14 LUFS` audio mastering.
 - **`sheet` / `score` / `verify`**: Standalone contact sheet generator, objective realism scorer, and 1kHz audio correlation + tail-luma verifier.
 
 ---

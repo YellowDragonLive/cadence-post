@@ -200,6 +200,26 @@ def build_parser() -> argparse.ArgumentParser:
     p_out.add_argument("--no-verify", action="store_true", help="跳过出片验证")
     add_agent_flags(p_out, with_dir=True, with_sheet=True, with_last=True)
 
+    # 9d. pingpong
+    p_pp = sub.add_parser("pingpong", help="1080p 电影调色超分与去重单帧正放/倒放（Ping-Pong）零缝无限循环")
+    p_pp.add_argument("video", nargs="?", default=None, help="输入视频路径或短尾号（配合 --last 可省略）")
+    p_pp.add_argument("-o", "--out", required=True, help="输出正放倒放无限循环成片路径")
+    p_pp.add_argument("-a", "--audio", default=None, help="可选无缝循环副歌音频路径或短尾号")
+    p_pp.add_argument("--single-out", default=None, help="可选：同步导出单圈 1080p 精修母片路径")
+    p_pp.add_argument("--loop-sec", type=float, default=None, help="单圈目标时长秒数（默认自动对齐音频或原片）")
+    p_pp.add_argument(
+        "--preset",
+        choices=["golden_sunset", "birch_autumn", "neutral_film", "none"],
+        default="golden_sunset",
+        help="电影调色预设（默认 golden_sunset）",
+    )
+    p_pp.add_argument("--size", type=parse_size, default=(1080, 1920), help="目标分辨率 WxH（默认 1080x1920）")
+    p_pp.add_argument("--fps", type=int, default=30, help="目标输出帧率（默认 30）")
+    p_pp.add_argument("--crf", type=int, default=16, help="H.264 画质 CRF/QP（默认 16）")
+    p_pp.add_argument("--encoder", choices=["auto", "h264_nvenc", "libx264"], default="auto", help="视频编码器")
+    p_pp.add_argument("--no-verify", action="store_true", help="跳过出片验证")
+    add_agent_flags(p_pp, with_dir=True, with_sheet=True, with_last=True)
+
     # 10. score
     p_sc = sub.add_parser("score", help="计算视频实拍感评分并排序选片")
     p_sc.add_argument("videos", nargs="*", help="1 个或多个待评估视频路径/短尾号（配合 --last 可省略）")

@@ -237,7 +237,7 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
             search_dirs=sdirs,
             kind="video",
         )
-        au = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs) if args.audio else None
+        au = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs)
         res = api.outro(
             v_p,
             args.out,
@@ -253,6 +253,34 @@ def _dispatch(args: argparse.Namespace) -> tuple[Any, int]:
         )
         attach_contact_sheet(res, enabled=want_sheet)
         record_session(command="outro", res=res, source=v_p, audio=au, search_dirs=sdirs)
+        return res, (0 if res.ok else 1)
+
+    if args.subcommand == "pingpong":
+        v_p = resolve_or_last(
+            args.video,
+            subcommand="pingpong",
+            use_last=use_last,
+            prefer_output=pref_out,
+            prefer_source=pref_src,
+            search_dirs=sdirs,
+            kind="video",
+        )
+        au = resolve_audio_or_last(args.audio, use_last=use_last, search_dirs=sdirs)
+        res = api.pingpong(
+            v_p,
+            args.out,
+            audio_path=au,
+            single_out=args.single_out,
+            loop_sec=args.loop_sec,
+            preset=args.preset,
+            size=args.size,
+            fps=args.fps,
+            crf=args.crf,
+            encoder=args.encoder,
+            verify=not args.no_verify,
+        )
+        attach_contact_sheet(res, enabled=want_sheet, ref_before=v_p)
+        record_session(command="pingpong", res=res, source=v_p, audio=au, search_dirs=sdirs)
         return res, (0 if res.ok else 1)
 
     if args.subcommand == "score":
